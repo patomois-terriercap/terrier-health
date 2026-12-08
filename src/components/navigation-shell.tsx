@@ -73,7 +73,13 @@ export default function NavigationShell({area,currentPath="/",LocalLink,logoutRe
     <header className={styles.header} style={{zIndex:layer}}>
       <div ref={root} className={styles.navigation}>
         <div className={styles.brandRow}>
-          <a href={HOSTS.portal+"/menu"} className={styles.brand} aria-label="Terrier Capital, portal principal">Terrier <span>Capital</span><small>WORKSPACE PERSONAL</small></a>
+          <a href={HOSTS.portal+"/menu"} className={styles.brand} aria-label="Terrier Capital y Cortex, portal principal">
+            <span className={styles.brandDog} aria-hidden="true"/>
+            <span className={styles.brandWordmark}>
+              <span className={styles.brandName}>Terrier <em>Capital</em></span>
+              <span className={styles.brandCortex}>CORTEX</span>
+            </span>
+          </a>
           <button ref={trigger} type="button" className={styles.trigger} aria-label={open?"Cerrar menú":"Abrir menú"} aria-expanded={open} aria-controls={id+"-menu"} onClick={()=>setOpen(!open)}><Icon name="menu"/></button>
         </div>
         <nav id={id+"-menu"} aria-label="Aplicaciones" className={styles.panel+" "+(!open?styles.panelClosed:"")}>

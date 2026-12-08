@@ -2,9 +2,16 @@
 .header { position:fixed; inset:0 0 auto; height:72px; background:#f7f8f5; color:#26312b; box-sizing:border-box; border-bottom:1px solid #e2e6df; }
 .navigation { position:relative; height:100%; padding:0 18px; box-sizing:border-box; }
 .brandRow { display:flex; align-items:center; justify-content:space-between; height:72px; gap:12px; }
-.brand { display:block; color:#202a23; font:400 23px/1.1 Georgia,"Times New Roman",serif; letter-spacing:-.65px; text-decoration:none; white-space:nowrap; }
-.brand span { font-style:italic; }
-.brand small { display:block; margin-top:7px; color:#707d72; font:600 9px/1.2 Arial,Helvetica,sans-serif; letter-spacing:1.65px; }
+/* Exact source image from the portal landing page. Crop the dog using CSS;
+   do not regenerate the artwork or change the navigation rail dimensions. */
+.brand { display:flex; align-items:center; gap:9px; min-width:0; color:#202a23; text-decoration:none; white-space:nowrap; }
+.brandDog { display:block; flex:0 0 48px; width:48px; height:64px; background-image:url("https://terriercapital.cl/boston-terrier.jpg"); background-repeat:no-repeat; background-size:400px auto; background-position:-95px -64px; mix-blend-mode:multiply; }
+.brandWordmark { display:flex; flex-direction:column; align-items:stretch; justify-content:center; min-width:0; border-left:1px solid #b77a64; padding-left:9px; gap:7px; }
+.brandName { display:block; font:400 19px/1.1 Georgia,"Times New Roman",serif; letter-spacing:-.65px; white-space:nowrap; }
+.brandName em { font-style:italic; font-weight:400; }
+.brandCortex { display:flex; align-items:center; justify-content:center; gap:6px; color:#26312b; font:600 10px/1.2 Arial,Helvetica,sans-serif; letter-spacing:3px; }
+.brandCortex::before,.brandCortex::after { content:""; height:1px; flex:1; background:#b77a64; min-width:5px; }
+@media(max-width:359px){.brandName{font-size:17px;}.brand{gap:6px;}.brandWordmark{padding-left:6px;}}
 .trigger { display:grid; place-items:center; width:42px; height:42px; padding:0; background:transparent; border:1px solid #dfe5dc; border-radius:9px; color:#33463a; cursor:pointer; }
 .panel { position:absolute; inset:72px 12px auto auto; width:300px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 88px); overflow:auto; padding:14px 10px 10px; box-sizing:border-box; background:#f7f8f5; border:1px solid #dfe5dc; border-radius:0 0 12px 12px; box-shadow:0 16px 32px #152c1a1a; }
 .panelClosed { display:none; }
@@ -31,7 +38,7 @@
   .header { inset:0 auto 0 0; width:240px; height:100dvh; border-bottom:0; border-right:1px solid #dfe5dc; }
   .navigation { padding:26px 13px 16px; display:flex; flex-direction:column; }
   .brandRow { height:auto; padding:0 8px 29px; flex:none; }
-  .brand { font-size:23px; }
+  .brand { max-width:100%; }
   .trigger { display:none; }
   .panel,.panelClosed { display:flex; flex-direction:column; flex:1; min-height:0; position:static; width:100%; max-width:none; max-height:none; padding:0; border:0; border-radius:0; box-shadow:none; background:transparent; overflow:hidden; }
   .sections { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; }
