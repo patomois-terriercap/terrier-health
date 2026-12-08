@@ -4,13 +4,19 @@ export type NavHost = "portal" | "health" | "investments";
 export type NavLink = { id: string; label: string; host: NavHost; path: string };
 export type NavItem = NavLink & { icon: string; children?: NavLink[] };
 export type NavGroup = { id: string; label: string; items: NavItem[] };
-export type NavCatalog = { version: 1; groups: NavGroup[] };
+export type NavAppearance = { brand: { name: string; emphasis: string; subtitle: string }; icons: Record<string,string> };
+export type NavCatalog = { version: 1; groups: NavGroup[]; appearance?: NavAppearance };
+export const DEFAULT_APPEARANCE: NavAppearance = {
+  brand:{name:"Terrier",emphasis:"Capital",subtitle:"CORTEX"},
+  icons:{},
+};
 
 export const HOSTS: Record<NavHost,string> = {
   portal:"https://terriercapital.cl", health:"https://salud.terriercapital.cl", investments:"https://inversiones.terriercapital.cl",
 };
 export const NAV_URL=HOSTS.portal+"/api/navigation";
-export const LOCAL_CATALOG: NavCatalog = {version:1,groups:[
+export const NAV_STYLE_URL=HOSTS.portal+"/navigation/v1.css";
+export const LOCAL_CATALOG: NavCatalog = {version:1,appearance:DEFAULT_APPEARANCE,groups:[
   {id:"personal",label:"GESTIÓN PERSONAL",items:[
     {id:"health",label:"Salud",host:"health",path:"/",icon:"heart"},
     {id:"investments",label:"Inversiones",host:"investments",path:"/home",icon:"chart",children:[
@@ -38,6 +44,14 @@ export function validCatalog(value:unknown):value is NavCatalog {
   if(!value || typeof value!=="object")return false;
   const c=value as NavCatalog;
   if(c.version!==1||!Array.isArray(c.groups)||!c.groups.length||c.groups.length>12)return false;
+  if(c.appearance!==undefined){
+    const a=c.appearance;
+    if(!a||typeof a!=="object"||!a.brand||typeof a.brand!=="object"||
+      !["name","emphasis","subtitle"].every(k=>typeof a.brand[k as keyof typeof a.brand]==="string"&&a.brand[k as keyof typeof a.brand].length<=32)||
+      !a.brand.name.trim()||!a.brand.emphasis.trim()||
+      !a.icons||typeof a.icons!=="object"||Array.isArray(a.icons)||Object.keys(a.icons).length>80||
+      !Object.entries(a.icons).every(([k,v])=>/^[a-z0-9-]{1,30}$/.test(k)&&typeof v==="string"&&v.length<=1000&&/^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE.,+\-\s]+$/.test(v)))return false;
+  }
   const ids=new Set<string>();
   const idValid=(id:unknown)=>typeof id==="string"&&/^[a-z0-9-]{1,60}$/.test(id)&&!ids.has(id)&&!!ids.add(id);
   const labelValid=(s:unknown)=>typeof s==="string"&&s.trim().length>0&&s.length<=60;
