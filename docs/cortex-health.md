@@ -8,15 +8,7 @@ Con Node 24, ejecutar `node --experimental-strip-types --test tests/health-cover
 
 ## Validación de la cuenta
 
-Con la rama en un entorno privado configurado, iniciar sesión en Terrier Health y ejecutar una sola vez en la consola del navegador desde ese mismo sitio.
-
-```js
-const response = await fetch("/api/health-coverage", {
-  method: "POST", headers: { "X-Terrier-Check": "coverage" }
-})
-const result = await response.json()
-console.table(result.rows ?? [result])
-```
+Con la rama desplegada, iniciar sesión en Terrier Health, abrir /diagnostico y pulsar «Comprobar cobertura». Usar «Copiar informe» para recuperar los estados. No se necesitan herramientas de desarrollador.
 
 Se esperan 39 filas, incluidas las siete integraciones existentes. Revisar los últimos 14 días completos en Santiago y las fechas UTC separadas para SpO₂ diaria. Cada ejecución realiza una solicitud a Terrier y hasta 39 consultas de datos a Google, en tandas de tres. No hay llamadas a modelos. Límite de 25 segundos para la consulta de métricas. El token se obtiene mediante la conexión existente.
 
@@ -35,3 +27,12 @@ Validar datos diarios y unidades de HRV, frecuencia no REM, respiración, oxíge
 Referencias de Google
 - https://developers.google.com/health/data-types
 - https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/list
+
+## Arquitectura acordada para la siguiente fase
+
+Cortex programará seis sincronizaciones en America/Santiago a las 07:00, 08:20, 12:00, 16:00, 19:00 y 21:20. Las solicitudes manuales de Terrier y Telegram utilizarán el mismo proceso. Los webhooks quedan pendientes. El diagnóstico de esta rama es independiente y nunca se debe programar como sincronizador.
+
+- Una sola ejecución activa. Agrupar solicitudes concurrentes y consultar cambios desde la última sincronización correcta por serie, con 48 horas de solapamiento. Recuperar intervalos omitidos tras una caída.
+- Guardar en Firestore resúmenes diarios y series detalladas por bloques. Actualizar por identificador estable y conservar la procedencia. Distinguir falta de registros, cero y errores de sincronización.
+- Servir el dashboard y las consultas de Chazz desde Firestore. Mostrar última sincronización correcta y hora del último dato. Una falla conserva el histórico.
+- Mantener los tokens de Google en el servidor que gestiona OAuth. El servicio de sincronización requiere autenticación independiente de la sesión del navegador. Ninguna consulta periódica requiere IA.
