@@ -10,7 +10,7 @@ test("manual week, single writer, retry and partial failure", {skip:!local},asyn
   const hooks = registerHooks({resolve(name,context,next){
     return next(["./dates","./health-coverage","./health-history"].includes(name) ? name+".ts" : name,context);
   }});
-  const {syncWeek,lastReport} = await import("../src/lib/health-sync.ts");
+  const {syncWeek,lastReport,syncTelegram} = await import("../src/lib/health-sync.ts");
   hooks.deregister();
   const db = new Firestore({projectId:"demo-sync-"+randomUUID().slice(0,8)});
   t.after(()=>db.terminate());
@@ -29,7 +29,9 @@ test("manual week, single writer, retry and partial failure", {skip:!local},asyn
     return Response.json({});
   };
   const run=()=>syncWeek(db,async()=>"test",now,request);
+  const refresh=()=>syncTelegram(db,async()=>"test",now,request);
   const report=await syncWeek(db,async()=>{
+    await assert.rejects(refresh(),/busy/);
     await assert.rejects(run(),/busy/);
     return "test";
   },now,request);
@@ -42,6 +44,15 @@ test("manual week, single writer, retry and partial failure", {skip:!local},asyn
   const partial=await run();
   assert.deepEqual(partial.failed,["Sueño"]);
   assert.equal(partial.lastSuccess,last);
+  assert.match(await refresh(),/incompleta.*[\s\S]*Sueño/);
+  await assert.rejects(refresh(),/recent/);
+  await db.doc("health_sync/manual").update({telegramStarted:Date.now()-61000});
+  broken=false;
+  assert.match(await syncTelegram(db,async()=>{
+    await assert.rejects(run(),/busy/);
+    return "test";
+  },now,request),/sincronizado.*\n0 registros actualizados · 3 sin cambios/);
+  await assert.rejects(refresh(),/recent/);
   assert.equal((await readDay(db,"sleep","2026-12-17"))[0].value.summary.minutesAsleep,"420");
 });
 

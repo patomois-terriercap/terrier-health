@@ -216,13 +216,15 @@ export async function coverage(db:Firestore) {
 }
 export type CoverageRow = Awaited<ReturnType<typeof coverage>>[number];
 
-async function run(db:Firestore,getToken:()=>Promise<string>,now:Date,request:typeof fetch,history:boolean) {
+async function run(db:Firestore,getToken:()=>Promise<string>,now:Date,request:typeof fetch,history:boolean,telegram=false) {
   const ref=stateRef(db);
   const owner=randomUUID();
   const state=await db.runTransaction(async tx=>{
     const doc=(await tx.get(ref)).data();
     if(doc?.until>Date.now())throw Error("busy");
-    tx.set(ref,{owner,until:Date.now()+180000},{merge:true});
+    const started=Date.now();
+    if(telegram && started-(doc?.telegramStarted??0)<60000)throw Error("recent");
+    tx.set(ref,{owner,until:started+180000,...(telegram?{telegramStarted:started}:{})},{merge:true});
     return doc;
   });
   const finish=async (patch:Record<string,unknown>)=>db.runTransaction(async tx=>{
@@ -323,4 +325,13 @@ export async function syncWeek(db:Firestore,getToken:()=>Promise<string>,now=new
 }
 export async function syncHistory(db:Firestore,getToken:()=>Promise<string>,now=new Date(),request=fetch){
   return (await run(db,getToken,now,request,true)).progress;
+}
+
+export async function syncTelegram(db:Firestore,getToken:()=>Promise<string>,now=new Date(),request=fetch){
+  const {report}=await run(db,getToken,now,request,false,true);
+  const time=new Intl.DateTimeFormat("es-CL",{timeZone:zone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(report.completed));
+  const counts=report.updated+" registros actualizados · "+report.unchanged+" sin cambios";
+  if(report.failed.length)return "Sincronización incompleta · "+time+"\n"+counts+"\nPendientes: "+report.failed.join(", ")+".";
+  if(!report.updated && !report.unchanged)return "Google Health no devolvió registros para los últimos 7 días.";
+  return "Terrier Health sincronizado · "+time+" (Santiago)\n"+counts+"\nUsa /salud para ver el resumen.";
 }
