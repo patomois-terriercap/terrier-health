@@ -1,0 +1,187 @@
+"use client";
+import {useState,useEffect,useRef,type ReactNode} from "react";
+import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
+import {movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import s from "./dashboard.module.css";
+const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
+const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
+const colors=["#9781ed","#549ce8","#1ab98d","#ed985e","#df7fa2","#57c5d8"];
+const stamp=(d:string)=>d.split("-").reverse().slice(0,2).join("/");
+const fmt=(n?:number|null,u="")=>n==null?"—":n.toLocaleString("es-CL",{maximumFractionDigits:1})+u;
+const duration=(n?:number)=>n==null?"—":Math.floor(n/60)+" h "+n%60+" min";
+const clock=(v:string)=>new Date(v).toLocaleTimeString("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit"});
+type Data={today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
+async function send(payload:object){
+ const file=payload instanceof File;
+ const res=await fetch("/api/wellness",{method:"POST",headers:file?{"Content-Type":"application/pdf","x-name":encodeURIComponent(payload.name),"x-date":new Date().toLocaleDateString("sv-SE",{timeZone:"America/Santiago"})}:{"Content-Type":"application/json"},body:file?payload:JSON.stringify(payload)});
+ if(!res.ok)throw Error(res.status===400?"Revisa los datos. Un plan con series guardadas no se puede reemplazar.":"No se pudo conectar con Terrier. Vuelve a intentar.");
+ return res;
+}
+type Save=(b:object)=>Promise<boolean>;
+type Action={save:Save};
+export default function Dashboard({children}:{children:ReactNode}){
+ const [tab,go]=useState(0),[dark,theme]=useState(false),[n,range]=useState(7),[version,refresh]=useState(0);
+ const [data,load]=useState<Data>(),[error,warn]=useState(""),[busy,wait]=useState(false);
+ const key=tab+"-"+n;
+ useEffect(()=>{
+   const update=()=>{const i=["home","tracker","gym","food","exams","alerts","config"].indexOf(location.hash.slice(1));go(i<0?0:i);};
+   queueMicrotask(()=>{update();theme(localStorage.getItem("health-mode")==="dark");});
+   addEventListener("hashchange",update);return()=>removeEventListener("hashchange",update);
+ },[]);
+ useEffect(()=>{
+   let active=true;
+   if(tab!==6)send({op:["home","tracker","gym","home","exams","config"][tab],n}).then(r=>r.json()).then(d=>{if(active){load({...d,key});warn("");}}).catch(e=>{if(active)warn(e.message);});
+   return()=>{active=false;};
+ },[key,version,tab,n]);
+ const save:Save=async b=>{
+   wait(true);warn("");
+   try{await send(b);refresh(v=>v+1);return true;}
+   catch(e){warn((e as Error).message);return false;}finally{wait(false);}
+ };
+ const ready=data&&(data as Data&{key:string}).key===key;
+ return <main className={s.page} data-dark={dark} lang="es">
+ <div className={s.inner}>
+ <header><div><small>C O R T E X　 /　 H E A L T H</small><h1>{tabs[tab]}</h1></div>
+ <button aria-label="Cambiar tema" onClick={()=>{localStorage.setItem("health-mode",dark?"light":"dark");theme(!dark);}}>{dark?<Sun/>:<Moon/>}</button></header>
+ <nav>{tabs.map((label,i)=>{const Icon=icons[i];return <a href={"#"+["home","tracker","gym","food","exams","alerts","config"][i]} aria-current={i===tab?"page":undefined} key={label} onClick={()=>warn("")}><Icon/>{label}</a>;})}</nav>
+ {error&&<div role="alert">{error} <button onClick={()=>{warn("");refresh(v=>v+1);}}>Recargar</button></div>}
+ <fieldset disabled={busy} key={key}>
+ {tab===6?<div className={s.config}>{children}</div>:!ready?!error&&<p>Consultando Firestore…</p>:
+ tab===0?<Home d={data} save={save}/>:tab===1?<Tracker d={data} n={n} range={range} save={save}/>:tab===2?<Gym d={data} save={save}/>:tab===3?<Food d={data} save={save}/>:tab===4?<Exams d={data} save={save}/>:<Settings p={data.prefs} save={save}/>}
+ </fieldset>
+ </div></main>;
+}
+function Plot({a,labels,color}:{a:(number|null|undefined)[],labels:string[],color:string}){
+ const valid=a.filter((v):v is number=>v!=null);
+ if(!valid.length)return <p>Sin lecturas</p>;
+ const lo=Math.min(...valid),hi=Math.max(...valid);
+ const x=(i:number)=>a.length===1?150:4+i*292/(a.length-1),y=(v:number)=>lo===hi?42:77-70*(v-lo)/(hi-lo);
+ return <div className={s.plot}>
+ <div><span>{fmt(hi)}</span><span>{lo!==hi&&fmt(lo)}</span></div>
+ <svg viewBox="0 0 300 84" preserveAspectRatio="none" role="img" aria-label={"Rango "+fmt(lo)+" a "+fmt(hi)}>
+ {[7,42,77].map(v=><path key={v} d={"M0 "+v+"H300"} stroke="currentColor" opacity=".13" strokeDasharray="3 3"/>)}
+ <path d={a.map((v,i)=>v==null?"":(a[i-1]==null?"M":"L")+x(i)+" "+y(v)).join(" ")} fill="none" stroke={color} strokeWidth="2.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>
+ {a.map((v,i)=>v!=null&&<circle key={i} cx={x(i)} cy={y(v)} r={a.length<15?3:1.4} fill={color}><title>{labels[i]} · {fmt(v)}</title></circle>)}
+ </svg><footer><span>{labels[0]}</span><span>{a.length>3&&labels[Math.floor(a.length/2)]}</span><span>{a.length>1&&labels.at(-1)}</span></footer></div>;
+}
+function Home({d,save}:{d:Data}&Action){
+ const {day,report:r,prefs:p}=d;
+ const details=[duration(day.sleep),fmt(day.hrv," ms")+" · "+fmt(day.pulse," lpm"),fmt(day.steps)+" / "+fmt(p.steps),fmt(day.food," / 5"),fmt(day.mood," / 5"),fmt(day.water," ml")];
+ return <><div className={s.hero}>
+ <div><small>HOY　 /　 {stamp(d.today)}　 ·　 SANTIAGO</small><h2>Cortex Wellbeing Score</h2>
+ <div className={s.ring}><svg viewBox="0 0 240 240">
+ {r.parts.map((part,i)=>{
+ const offset=r.parts.slice(0,i).reduce((a,b)=>a+b.weight,0);
+ return [false,true].map(fill=><circle key={i+String(fill)} r="101" cx="120" cy="120" fill="none" stroke={fill?colors[i]:"#36534f"} strokeWidth="15" pathLength="100" strokeDasharray={(part.weight-.9)*(fill?(part.value??0)/100:1)+" 100"} strokeDashoffset={-offset} transform="rotate(-90 120 120)"/>);
+ })}</svg><div><strong>{r.total??"—"}</strong><span>de 100</span></div></div>
+ <p>{r.coverage<100?"Provisional":"Hoy"} · {r.coverage}% de cobertura</p></div>
+ <div>{r.parts.map((v,i)=><a key={v.label} href={["#tracker","#tracker","#tracker","#food","#checkin","#food"][i]} onClick={e=>{if(i===4){e.preventDefault();document.getElementById("checkin")?.scrollIntoView();}}}>
+ <header><b>{v.label} <small>· {v.weight}%</small></b><b>{v.value??"—"}</b></header>
+ <progress value={v.value??0} max={100} style={{accentColor:colors[i]}}/><span>{details[i]}</span></a>)}</div>
+ </div>
+ <div className={s.grid}>
+ <section><h3>Últimos 7 días</h3><Plot a={d.trend.map(t=>t.value)} labels={d.trend.map(t=>stamp(t.date))} color="#21b58c"/><p>Los días con distinta cobertura pueden variar.</p></section>
+ <section id="checkin"><h3>¿Cómo te sientes?</h3><p>De muy bajo a excelente</p><Rate value={day.mood} name="mood" save={save}/></section>
+ <section><h3>Mañana</h3><p>{d.next?.status==="planned"?d.next.time+" · "+d.next.minutes+" min":d.next?.status==="rest"?"Descanso":"¿Entrenas por la mañana?"}</p><a href="#gym">Abrir GYM ↗</a></section>
+ </div>
+ <details><summary>Cómo se calcula</summary><p>Índice personal de hábitos. Sueño, pasos y agua se comparan con tus metas hasta 100 puntos. Alimentación y bienestar usan tu valoración. La recuperación compara HRV y pulso en reposo con sus medianas previas (hasta 28 días, mínimo 5 registros por indicador). La referencia vale 85 y cada 1% de diferencia suma o resta un punto, en sentido inverso para el pulso. Se promedian los indicadores disponibles y se ajustan los pesos cuando faltan datos. El día en curso es parcial. No es una evaluación médica.</p></details></>;
+}
+function Rate({value,name,save}:{value?:number,name:string}&Action){
+ return <div className={s.row}>{[1,2,3,4,5].map(v=><button aria-pressed={value===v} key={v} onClick={()=>save({op:"rating",key:name,value:v})}>{v}</button>)}</div>;
+}
+function Food({d,save}:{d:Data}&Action){
+ const edit=useRef<string|undefined>(undefined); const [text,set]=useState(""),[slot,choose]=useState(slots[0]);
+ return <div className={s.split}><section><h2>Comidas de hoy</h2><p>Envía una foto a Chazz o registra aquí lo que comiste.</p>
+ <form onSubmit={async e=>{e.preventDefault();if(await save({op:"meal",slot,text,id:edit.current})){set("");edit.current=undefined;}}}>
+ <select aria-label="Comida" value={slot} onChange={e=>choose(e.target.value)}>{slots.map(v=><option key={v}>{v}</option>)}</select>
+ <textarea required placeholder="¿Qué comiste?" maxLength={500} value={text} onChange={e=>set(e.target.value)}/><button className={s.primary}>Registrar</button></form>
+ {d.day.meals?.map(m=><article key={m.id}><header><b>{m.slot}{m.estimated&&" · Estimación"}</b><button onClick={()=>{choose(m.slot);set(m.text);edit.current=m.id;}}>Editar</button></header><p>{m.text}</p><button onClick={()=>save({op:"deleteMeal",id:m.id})}>Eliminar</button></article>)}
+ </section><div><section><Drop/><h3>Hidratación</h3><h2>{fmt(d.day.water," ml")}</h2><p>Meta diaria · {fmt(d.prefs.water," ml")}</p><div className={s.row}>{[250,500,-250].map(ml=><button key={ml} onClick={()=>save({op:"water",ml})}>{ml>0?"+":""}{ml} ml</button>)}</div></section>
+ <section><h3>¿Cómo comiste hoy?</h3><p>De muy lejos a muy cerca de tu objetivo</p><Rate name="food" value={d.day.food} save={save}/></section></div></div>;
+}
+function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Action){
+ const [kind,filter]=useState(""),[night,pick]=useState("");
+ const days=d.days.slice(-n),sessions=d.sessions.filter(t=>!kind||t.name===kind);
+ const nights=days.filter(t=>t.sleepDetail).reverse(),rest=nights.find(t=>t.date===night)??nights[0];
+ return <><div className={s.row}>{[1,7,30,60,90,180].map(v=><button key={v} aria-pressed={n===v} onClick={()=>range(v)}>{v===1?"Hoy":v+"d"}</button>)}</div>
+ <div className={s.grid}>{(["steps","sleep","pulse","hrv","kcal"] as const).map((k,i)=>{
+ const a=days.map(t=>t[k]),values=a.filter((v):v is number=>v!=null);
+ const avg=values.length?values.reduce((x,y)=>x+y)/values.length:undefined;
+ const display=(v?:number)=>k==="sleep"&&v!=null?duration(Math.round(v)):fmt(v,["",""," lpm"," ms"," kcal"][i]);
+ return <section key={k}><h3>{["Pasos","Sueño","Pulso en reposo","Variabilidad cardíaca","Gasto calórico"][i]}</h3><h2>{display(avg)}</h2><small>{n===1?"Hoy":"Promedio diario"} · {values.length}/{n}</small>
+ <Plot a={a} labels={days.map(t=>stamp(t.date))} color={colors[i]}/>
+ <details><summary>Lecturas</summary>{days.slice().reverse().map(t=><header key={t.date}>{stamp(t.date)}<b>{display(t[k])}</b></header>)}</details></section>;})}
+ <section><h3>Composición corporal</h3><small>Últimas 4 lecturas o período completo si hay más</small>
+ {(["kg","fat","muscle"] as const).map((k,i)=>{
+ const a=d.days.filter(t=>t[k]!=null).slice(-Math.max(4,days.filter(t=>t[k]!=null).length));
+ return <div key={k}><header>{["Peso","Grasa","Músculo"][i]}<b>{fmt(a.at(-1)?.[k],i===1?" %":" kg")}</b></header>
+ {a.length>0&&<Plot a={a.map(t=>t[k])} labels={a.map(t=>stamp(t.date))} color={colors[i]}/>}</div>;})}
+ <details><summary>Registrar hoy</summary><form onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;const b=Object.fromEntries([...new FormData(f)].filter(x=>x[1]).map(([k,v])=>[k,+v]));if(await save({op:"body",...b}))f.reset();}}>
+ {["kg","fat","muscle"].map((k,i)=><input key={k} type="number" min=".1" step=".1" name={k} placeholder={["Peso kg","Grasa %","Músculo kg"][i]}/>)}<button>Guardar</button></form></details></section></div>
+ <header><h2>Actividad física</h2><select aria-label="Actividad" value={kind} onChange={e=>filter(e.target.value)}><option value="">Todas</option>{Array.from(new Set(d.sessions.map(t=>t.name))).map(v=><option key={v}>{v}</option>)}</select></header>
+ <p>{sessions.length} sesiones · {duration(sessions.reduce((a,t)=>a+(t.mins??0),0))}</p>
+ {sessions.map((t,i)=><Activity key={t.start+i} t={t} prev={sessions.slice(i+1).find(x=>x.name===t.name)}/>)}
+ <section><header><h2>Sueño y recuperación</h2><select aria-label="Noche" value={rest?.date??""} onChange={e=>pick(e.target.value)}>{nights.map(t=><option key={t.date} value={t.date}>{stamp(t.date)}</option>)}</select></header>
+ <p style={{whiteSpace:"pre-line"}}>{rest?.sleepDetail??"Sin registros de sueño"}</p>
+ {rest&&<b>HRV {fmt(rest.hrv," ms")} · SpO₂ (UTC) {fmt(rest.oxygen," %")} · Pulso {fmt(rest.pulse," lpm")} · Respiración {fmt(rest.resp," rpm")}</b>}</section></>;
+}
+function Activity({t,prev}:{t:Session,prev?:Session}){
+ const [pulse,set]=useState<(number|null)[]>(),[error,fail]=useState(false);
+ return <details onToggle={e=>{if(e.currentTarget.open&&!pulse)send({...t,op:"pulse"}).then(r=>r.json()).then(r=>set(r.pulse)).catch(()=>fail(true));}}>
+ <summary>{stamp(t.date)} · {clock(t.start)}　{t.name}　{fmt(t.mins," min")}　{fmt(t.kcal," kcal")}</summary>
+ <p>{clock(t.start)} – {clock(t.end)} · {fmt(t.km," km")} · {fmt(t.steps," pasos")} · {fmt(t.zone," min en zona")}</p>
+ <b>Pulso medio {fmt(t.pulse," lpm")}</b>
+ {pulse?<Plot a={pulse} labels={pulse.map((_,i)=>i+1+" min")} color="#19ac8a"/>:<p>{error?"Pulso no disponible":"Cargando pulso…"}</p>}
+ {prev&&<p>Anterior · {stamp(prev.date)} · {fmt(prev.mins," min")} · {fmt(prev.kcal," kcal")} · {fmt(prev.pulse," lpm")}</p>}</details>;
+}
+function Settings({p,save}:{p:Prefs}&Action){
+ const [v,set]=useState(p),[ok,done]=useState(false);
+ return <section><h2>Chazz · Telegram</h2><p>Hora de Santiago. Las preguntas de gimnasio y peso se integran en los reportes.</p>
+ <form onChange={()=>done(false)} onSubmit={async e=>{e.preventDefault();done(await save({op:"settings",p:v}));}}>
+ {(["morning","evening","gym","weighing","meals","humor"] as const).map((k,i)=><label key={k}><input type="checkbox" checked={v[k]} onChange={()=>set({...v,[k]:!v[k]})}/> {["Resumen 08:30","Cierre 21:30","Gimnasio matinal","Pesaje semanal","Preguntar por comidas pendientes","Sarcasmo al confirmar una falta"][i]}</label>)}
+ {(["breakfast","lunch","lead","sleep","steps","water"] as const).map((k,i)=><label key={k}>{["Desayuno","Almuerzo","Aviso previo (15, 30, 45 o 60 min)","Sueño (min)","Pasos","Agua (ml)"][i]}<input required type={i<2?"time":"number"} value={v[k]} onChange={e=>set({...v,[k]:i<2?e.target.value:+e.target.value})}/></label>)}
+ <button className={s.primary}>{ok?"Guardado ✓":"Guardar ajustes"}</button></form></section>;
+}
+function Exams({d,save}:{d:Data}&Action){
+ const [error,set]=useState("");
+ return <section><h2>Archivo médico</h2><p>PDF privado · hasta 3,8 MB · fecha de carga</p><input aria-label="Subir PDF" type="file" accept="application/pdf" onChange={e=>{const f=e.target.files?.[0];if(f&&f.size<=3800000&&f.type==="application/pdf"){set("");save(f);}else set("Elige un PDF de hasta 3,8 MB.");e.target.value="";}}/>{error}
+ {d.files.map(f=><article key={f.id}><p>{f.date} · {f.name}</p><button onClick={async()=>{try{const a=document.createElement("a");a.href=URL.createObjectURL(await (await send({op:"download",id:f.id})).blob());a.download=f.name+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);}catch{set("Error de descarga");}}}>Descargar</button> <button onClick={()=>confirm("¿Eliminar "+f.name+"?")&&save({op:"remove",id:f.id})}>Eliminar</button></article>)}</section>;
+}
+function Gym({d,save}:{d:Data}&Action){
+ const [tomorrow,choose]=useState(!d.plans.some(t=>t.date===d.today)&&d.plans.some(t=>t.date===d.tomorrow)),[time,set]=useState("07:30"),[minutes,change]=useState(60);
+ const plan=d.plans.find(t=>t.date===(tomorrow?d.tomorrow:d.today))?.plan;
+ const previous=d.plans.filter(t=>t.date<d.today&&t.plan.status==="done");
+ const status=(status:string)=>save({op:"status",tomorrow,status});
+ return <><div className={s.row}>{["Hoy","Mañana"].map((v,i)=><button key={v} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>
+ <section><h2>{plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
+ {!Object.keys(plan?.sets??{}).length&&<div className={s.row}><input aria-label="Hora" type="time" max="11:59" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
+ {plan?.status==="planned"&&<><p>5 min de entrada en calor · 3 series por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias.</p>
+ {plan.list.map(name=>{
+ const i=movements.findIndex(m=>m[0]===name),last=previous.find(t=>t.plan.list.includes(name))?.plan;
+ return <article key={name}><header><div><small>{movements[i][1]}</small><h3>{name}</h3></div><Pose i={i}/></header><p>{movements[i][2]}</p>
+ {[0,1,2].map(index=>{
+ const id=name+"-"+index,entry=plan.sets[id],before=last?.sets[id];
+ return <div key={id}>{before&&<small>Anterior · {before.kg} kg × {before.reps}</small>}
+ {!tomorrow&&(entry?<button onClick={()=>save({op:"set",name,index,undo:true})}>✓ {index+1} · {entry.kg} kg × {entry.reps} · Deshacer</button>:<form className={s.row} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);save({op:"set",name,index,kg:Number(f.get("kg")),reps:Number(f.get("reps"))});}}>
+ {index+1}<input type="number" name="kg" placeholder="kg" step="0.01" min="0" required defaultValue={before?.kg}/><input name="reps" type="number" min="1" placeholder="reps" required defaultValue={before?.reps??10}/><button>✓ Serie</button></form>)}</div>;})}</article>;})}
+ {!tomorrow&&<button className={s.primary} onClick={()=>status("done")}>Finalizar entrenamiento</button>}</>}
+ {plan?.status==="done"&&<p>Entrenamiento completado ✓</p>}</section>
+ <h2>Progreso</h2>{d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{id} · {v.kg} kg × {v.reps}</p>)}</details>)}</>;
+}
+function Pose({i}:{i:number}){
+ const [x,y,path]=[
+ [31,24,"M31 35L21 60 55 60 47 88M31 38L70 38M10 67H35V89"],
+ [27,16,"M27 28V60H60L76 85M27 32L16 46 47 42M47 42H95"],
+ [30,16,"M30 28V60H60V88M30 32H70M70 20V44"],
+ [13,68,"M24 67L54 48 73 38 89 69M24 67H52"],
+ [48,23,"M48 34V65H76V88M23 12L20 35 48 38 76 35 73 12M12 9H85"],
+ [46,14,"M46 25V55L43 81 57 90M46 34L71 42M74 16V90"],
+ [22,14,"M22 25V56H90M22 31L13 56M9 64H53V89"],
+ [41,14,"M41 25V55L35 89M41 29L49 51 67 29M59 24L76 33"],
+ [59,15,"M56 26L41 58 26 90M56 31H85M86 6V92"],
+ [67,27,"M58 34L26 53 38 68 36 90M50 39L56 72"],
+ [50,16,"M50 28V56M50 56L36 89M50 56L64 89M7 32H93"],
+ [46,14,"M46 26V54L42 90M46 54L86 76M46 30L15 38M15 20V90"]
+ ][i];
+ return <svg width="86" height="86" viewBox="0 0 100 100" aria-label={movements[i][0]}><rect width="100" height="100" rx="20" fill="#dff5ec"/><circle cx={x} cy={y} r="9" fill="#19a67e"/><path stroke="#17574e" strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" d={String(path)}/></svg>;
+}
