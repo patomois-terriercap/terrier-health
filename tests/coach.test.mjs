@@ -53,3 +53,17 @@ test("weight defaults follow actual sets, skipping empty days and missing loads"
  plan.sets["Puente de glúteos-0"]={kg:0,reps:9};
  assert.deepEqual(priorSet(history,"Puente de glúteos",0),{kg:undefined,reps:9});
 });
+import {legPress,exerciseLabel} from "../src/lib/coach.ts";
+test("Leg press is independent of leg extension and existing workout keys",()=>{
+ const p=workout("09:00",40);
+ p.sets["Remo sentado-0"]={kg:20,reps:10};
+ assert(expandPlan(p,"addExercise",legPress));
+ assert(!expandPlan(p,"addExercise",legPress));
+ assert.equal(exerciseLabel(legPress),"LEG PRESS · Prensa de piernas");
+ assert.equal(setCount(p,legPress),3);
+ assert(!bodyweight(legPress));
+ for(let i=0;i<3;i++)p.sets[legPress+"-"+i]={kg:60,reps:12};
+ assert.deepEqual(priorSet([p],legPress,2),{kg:60,reps:12});
+ assert.equal(priorSet([p],"Extensión de piernas",0).kg,undefined);
+ assert.equal(priorSet([p],"Remo sentado",0).kg,20);
+});

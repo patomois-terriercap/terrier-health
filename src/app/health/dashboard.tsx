@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,useRef,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -160,8 +160,8 @@ function Gym({d,save}:{d:Data}&Action){
  {plan.list.map(name=>{
  const i=movements.findIndex(m=>m[0]===name),unloaded=bodyweight(name);
  return <article key={String(tomorrow)+name}>
- <header className={s.movement}><div><small>{movements[i][1]}{unloaded?" · Peso corporal":""}</small><h3>{name}</h3></div>
- <div className={s.pose} role="img" aria-label={name} style={{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
+ <header className={s.movement}><div><small>{movements[i][1]}{unloaded?" · Peso corporal":""}</small><h3>{exerciseLabel(name)}</h3></div>
+ <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={name===legPress?{backgroundImage:"url(/gym-leg-press.webp)",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
  <p>{movements[i][2]}</p>
  {tomorrow?<p>{setCount(plan,name)} series</p>:Array.from({length:setCount(plan,name)},(_,index)=>{
  const id=name+"-"+index,entry=plan.sets[id],before=priorSet(previous,name,index);
@@ -173,7 +173,7 @@ function Gym({d,save}:{d:Data}&Action){
  }}>
  <span>{index+1}</span>
  {!unloaded&&<label>Kilos<input name="kg" type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" title="Usa kilos, por ejemplo 12,5" placeholder="Opcional" defaultValue={before.kg?.toString().replace(".",",")} onFocus={e=>e.target.select()}/></label>}
- <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={before.reps??10} onFocus={e=>e.target.select()}/></label>
+ <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={before.reps??(name===legPress?12:10)} onFocus={e=>e.target.select()}/></label>
  <button className={s.primary}>✓ Serie</button></form>;})}
  <button className={s.extra} onClick={()=>save({op:"addSet",name,tomorrow})}>+ Agregar serie</button>
  </article>;})}
@@ -181,11 +181,11 @@ function Gym({d,save}:{d:Data}&Action){
    e.preventDefault();save({op:"addExercise",tomorrow,name:new FormData(e.currentTarget).get("exercise")});
  }}>
  <select name="exercise" aria-label="Ejercicio adicional" defaultValue="" required><option disabled value="">Elegir ejercicio</option>
- {options.map(([name])=><option key={name}>{name}</option>)}</select>
+ {options.map(([name])=><option key={name} value={name}>{exerciseLabel(name)}</option>)}</select>
  <button>+ Agregar ejercicio</button></form>}
  {!tomorrow&&<button className={s.primary} onClick={()=>status("done")}>Finalizar entrenamiento</button>}</>}
  {plan?.status==="done"&&<p>Entrenamiento completado ✓</p>}</section>
- <h2>Progreso</h2>{d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{id.slice(0,id.lastIndexOf("-"))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}</details>)}</>;
+ <h2>Progreso</h2>{d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{exerciseLabel(id.slice(0,id.lastIndexOf("-")))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}</details>)}</>;
 }
 function displaySet(name:string,entry:SetLog){
  const weight=bodyweight(name)||entry.kg==null?"":entry.kg.toLocaleString("es-CL")+" kg × ";

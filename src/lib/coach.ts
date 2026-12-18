@@ -10,6 +10,20 @@ export type Plan={time:string,minutes:number,list:string[],counts?:Record<string
 export type Journal={date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
+export const legPress="Prensa de piernas";
+const machines=new Map([
+ [legPress,"LEG PRESS"],
+ ["Remo sentado","SEATED ROW"],
+ ["Press de pecho","CHEST PRESS"],
+ ["Jalón al pecho","LAT PULLDOWN"],
+ ["Extensión de piernas","LEG EXTENSION"],
+ ["Apertura inversa","REVERSE FLY"]
+]);
+// Localized keys remain stable for previously recorded sets.
+export function exerciseLabel(name:string){
+ const machine=machines.get(name);
+ return machine?machine+" · "+name:name;
+}
 export const movements=[
  ["Sentadilla al banco","Piernas","Baja hacia el banco y vuelve a subir con control."],
  ["Remo sentado","Espalda","Acerca el agarre al torso sin inclinarte hacia atrás."],
@@ -22,7 +36,8 @@ export const movements=[
  ["Flexión en pared","Pecho","Acerca el pecho a la pared y empuja."],
  ["Bisagra de cadera","Cadera","Lleva la cadera atrás con el tronco estable."],
  ["Apertura inversa","Espalda","Abre los brazos sin elevar los hombros."],
- ["Abducción de cadera","Piernas","Con apoyo, separa una pierna lateralmente y vuelve."]
+ ["Abducción de cadera","Piernas","Con apoyo, separa una pierna lateralmente y vuelve."],
+ [legPress,"Piernas · Technogym","Apoya ambos pies en la plataforma y empuja con la espalda apoyada. Vuelve con control."]
 ];
 const unloaded = new Set(["Sentadilla al banco","Puente de glúteos","Elevación de talones","Flexión en pared","Bisagra de cadera","Abducción de cadera"]);
 export const bodyweight=(name:string)=>unloaded.has(name);
