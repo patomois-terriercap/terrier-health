@@ -15,7 +15,7 @@ test("39 bounded requests, 7 existing, local and UTC dates, no private fields", 
     urls.set(id, url.searchParams);
     const rollup = init.method === "POST";
     if (rollup) assert.equal(JSON.parse(init.body).windowSizeDays, 1);
-    else assert.equal(url.searchParams.get("pageSize"), "1");
+    else assert.equal(url.searchParams.get("pageSize"), id === "heart-rate" ? "100" : "25");
     const key = id.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
     return Response.json({ [rollup ? "rollupDataPoints" : "dataPoints"]: [{[key]: { value: "secret" }}] });
   });
@@ -36,7 +36,7 @@ test("empty, partial, denied and failed are distinct", async () => {
   const result = await checkCoverage("secret", date, async () => {
     switch (++n) {
       case 1: return Response.json({});
-      case 2: return Response.json({nextPageToken: "secret"});
+      case 2: return Response.json({dataPoints: [{unknown: "secret"}]});
       case 3: return new Response("secret", {status: 403});
       default: throw Error("secret");
     }
@@ -56,3 +56,38 @@ for (const status of [401, 429]) {
     assert.equal(result.rows.filter(r => r.status === "skipped").length, 36);
   });
 }
+
+test("sleep and heart rate on page two, beta routing and year of weight", async () => {
+  const beta = [];
+  const filters = [];
+  const report = await checkCoverage("secret", date, async url => {
+    const id = url.pathname.split("/").at(-2);
+    if (url.pathname.startsWith("/v4beta/")) beta.push(id);
+    if (id === "weight") filters.push(url.searchParams.get("filter"));
+    if (id !== "sleep" && id !== "heart-rate") return Response.json({});
+    if (!url.searchParams.has("pageToken")) return Response.json({nextPageToken:"page2"});
+    if (url.searchParams.get("pageToken") !== "page2") throw Error();
+    return Response.json({dataPoints:[id === "sleep" ? {sleep:{
+      interval:{startTime:"secret",endTime:"secret"}, summary:{minutesAsleep:"secret"},
+      stages:[{type:"REM"},{type:"DEEP"}], metadata:{nap:true}
+    }} : {heartRate:{beatsPerMinute:"secret"}}]});
+  });
+  assert.deepEqual(beta.sort(), ["heart-rate-notification","running-vertical-oscillation",
+    "skin-temperature-sensors","speed","step-cadence","stride-length"]);
+  assert.deepEqual(filters, ['weight.sample_time.civil_time >= "2025-12-17" AND weight.sample_time.civil_time < "2026-12-17"']);
+  assert.deepEqual(report.rows.filter(r=>r.status==="present").map(r=>r.id),["heart-rate","sleep"]);
+  assert.deepEqual(report.sleepFields,["horarios","duración","siestas","profundo","REM"]);
+  assert.ok(!JSON.stringify(report).includes("secret"));
+});
+
+test("repeated cursors and truncated searches remain inconclusive", async () => {
+  const calls = {sleep:0, weight:0};
+  const report = await checkCoverage("secret",date,async url=>{
+    const id = url.pathname.split("/").at(-2);
+    if (!(id in calls)) return Response.json({});
+    calls[id]++;
+    return Response.json({nextPageToken:id==="sleep"?"repeat":String(calls[id])});
+  });
+  assert.deepEqual(calls,{sleep:2,weight:4});
+  assert.equal(report.rows.filter(r=>r.status==="inconclusive").length,2);
+});
