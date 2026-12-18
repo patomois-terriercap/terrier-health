@@ -1,3 +1,4 @@
+import ChazzPanel from "./chazz-panel";
 import TerrierNavigation from "@/components/terrier-navigation";
 import { requirePortalSession } from "@/lib/portal-session";
 import { getDatabase } from "@/lib/firestore";
@@ -15,6 +16,7 @@ export default async function HealthPage() {
         <p className="text-xs font-semibold tracking-[0.18em] text-muted">CORTEX</p>
         <h1 className="mb-7 mt-1 text-4xl font-semibold tracking-tight">Health</h1>
         <SyncPanel initial={state?.report} progress={state?.progress} count={metricCount} />
+        <ChazzPanel />
         <details className="mt-5 rounded-3xl border border-line bg-surface p-6">
           <summary className="cursor-pointer font-medium">Diagnóstico de Google Health</summary>
           <Coverage embedded />
