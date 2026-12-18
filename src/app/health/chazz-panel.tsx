@@ -24,7 +24,7 @@ export default function ChazzPanel(){
   return <details className="mt-5 rounded-3xl border border-line bg-surface p-6"
     onToggle={e=>{if(e.currentTarget.open)void run("status");}}>
     <summary className="cursor-pointer font-medium">Chazz · Telegram</summary>
-    <p className="my-4 text-sm text-muted">Acceso de solo lectura a tus resúmenes de salud.</p>
+    <p className="my-4 text-sm text-muted">Consulta tus resúmenes con /salud. Usa /salud actualizar para sincronizar los últimos 7 días desde Google Health.</p>
     {linked===true?<><p className="mb-3">Chazz vinculado</p>
       <button className="underline" disabled={busy} onClick={()=>run("remove")}>Revocar acceso</button></>:
     linked===false?<><p>Envía /salud vincular a tu bot privado. Pega aquí solo el código que te entregue tu propio Chazz.</p>
