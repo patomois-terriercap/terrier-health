@@ -100,3 +100,15 @@ test("treadmill calculates km/h from elapsed minutes independently of incline",(
 test("PULLDOWN keeps the existing exercise identity",()=>{
  assert.equal(exerciseLabel("Jalón al pecho"),"PULLDOWN · Jalón al pecho");
 });
+import {mealSummary,upsertMeal} from "../src/lib/coach.ts";
+test("correct a Telegram meal once, link to completed workout and omit unreadable nutrients",()=>{
+ const day={date:"2026-12-18",plan:{status:"done",sets:{a:{}}},meals:[{id:"tg-1",slot:"Desayuno"},{id:"other",nutrition:{protein:5,fat:0}}]};
+ const meal={id:"tg-1",slot:"Postentrenamiento",nutrition:{protein:20,kcal:201}};
+ const meals=upsertMeal(day,meal);
+ assert.equal(meals.length,2);
+ assert.equal(meals[1].workoutDate,day.date);
+ const summary=mealSummary(meals,day.plan);
+ assert.deepEqual(summary.totals,{kcal:201,protein:25,fat:0});
+ assert.equal(summary.series,1);
+ assert.equal(upsertMeal({date:day.date},{...meal,workoutDate:undefined})[0].workoutDate,undefined);
+});

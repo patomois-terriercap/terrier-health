@@ -1,10 +1,29 @@
 export const preferences = {
   morning:true, evening:true, gym:true, weighing:true, meals:true, humor:true,
-  breakfast:"10:30", lunch:"15:00", lead:30, steps:8000, sleep:450, water:2000
+  breakfast:"10:30", lunch:"15:00", lead:30, steps:8000, sleep:450, water:2000,kcalGoal:0,proteinGoal:0
 };
 export type Prefs=typeof preferences;
-export const slots=["Desayuno","Almuerzo","Cena","Colación"];
-export type Meal={id:string,slot:string,text:string,estimated:boolean};
+export const slots=["Desayuno","Almuerzo","Cena","Colación","Postentrenamiento"];
+export const nutrients=["kcal","protein","carbs","fat"] as const;
+export type Nutrition=Partial<Record<typeof nutrients[number],number>>;
+export type Meal={id:string,slot:string,text:string,estimated:boolean,nutrition?:Nutrition,workoutDate?:string};
+export function mealSummary(meals:Meal[],plan?:Plan){
+ const totals:Nutrition={},counts:Nutrition={};
+ for(const meal of meals)for(const key of nutrients){
+   const value=meal.nutrition?.[key];
+   if(value!=null){
+     totals[key]=(totals[key]??0)+value;
+     counts[key]=(counts[key]??0)+1;
+   }
+ }
+ const completed=plan?.status==="done";
+ return {totals,counts,mealCount:meals.length,completed,series:completed?Object.keys(plan.sets).length:0};
+}
+export function upsertMeal(day:Journal,meal:Meal){
+ const others=(day.meals??[]).filter(m=>m.id!==meal.id);
+ if(meal.slot==="Postentrenamiento"&&day.plan?.status==="done")meal.workoutDate=day.date;
+ return [...others,meal];
+}
 export type SetLog={kg?:number,reps:number};
 export type Plan={time:string,minutes:number,list:string[],counts?:Record<string,number>,status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
 export type Run={id:string,minutes:number,km:number,incline:number};
