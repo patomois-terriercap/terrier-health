@@ -3,7 +3,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {preferences,score,slots,workout,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {preferences,score,slots,workout,bodyweight,setCount,expandPlan,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -81,7 +81,7 @@ export async function POST(req:Request){
     return reply({slots:(d.data() as Journal)?.meals?.map(m=>m.slot)??[],plan:d.data()?.plan,next:next.data()?.plan,trained:activity.exists});
   }
   const key=b.tomorrow===true?tomorrow:today;
-  check(key===today||["plan","status"].includes(op));
+  check(key===today||["plan","status","addExercise","addSet"].includes(op));
   const ref=days.doc(key);
   const last=op==="plan"?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p.status==="done"):undefined;
   const result=await db.runTransaction(async tx=>{
@@ -105,11 +105,19 @@ export async function POST(req:Request){
       check(["done","missed","rest","planned"].includes(b.status));
       check(d?.plan||b.status==="rest");
       changes.plan={...(d?.plan??workout("08:00",60)),status:b.status};changes.gymDate=key;
+    }else if(op==="addSet"||op==="addExercise"){
+      check(d?.plan&&expandPlan(d.plan,op,b.name));
+      changes.plan=d.plan;
     }else if(op==="set"){
-      const plan=d?.plan;check(plan&&plan.status==="planned"&&plan.list.includes(b.name)&&[0,1,2].includes(b.index));
+      const plan=d?.plan;check(plan&&plan.status==="planned"&&plan.list.includes(b.name)&&Number.isInteger(b.index)&&b.index>=0&&b.index<setCount(plan,b.name));
       const id=b.name+"-"+b.index;
       if(b.undo)delete plan.sets[id];
-      else{check(valid(b.kg,0,500)&&Number.isInteger(b.reps)&&valid(b.reps,1,200));plan.sets[id]={kg:b.kg,reps:b.reps};}
+      else{
+        check(Number.isInteger(b.reps)&&valid(b.reps,1,200));
+        const entry={reps:b.reps};
+        if(bodyweight(b.name)||b.kg==null)plan.sets[id]=entry;
+        else{check(valid(b.kg,0,500));plan.sets[id]={...entry,kg:b.kg};}
+      }
       changes.plan=plan;
     }else throw new Invalid();
     tx.set(ref,{...d,...changes});return changes;

@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,useRef,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -150,38 +150,44 @@ function Exams({d,save}:{d:Data}&Action){
 function Gym({d,save}:{d:Data}&Action){
  const [tomorrow,choose]=useState(!d.plans.some(t=>t.date===d.today)&&d.plans.some(t=>t.date===d.tomorrow)),[time,set]=useState("07:30"),[minutes,change]=useState(60);
  const plan=d.plans.find(t=>t.date===(tomorrow?d.tomorrow:d.today))?.plan;
- const previous=d.plans.filter(t=>t.date<d.today&&t.plan.status==="done");
+ const previous=d.plans.filter(t=>t.date<(tomorrow?d.tomorrow:d.today)).map(t=>t.plan);
+ const options=movements.filter(([name])=>!plan?.list.includes(name));
  const status=(status:string)=>save({op:"status",tomorrow,status});
  return <><div className={s.row}>{["Hoy","Mañana"].map((v,i)=><button key={v} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>
  <section><h2>{plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
- {!Object.keys(plan?.sets??{}).length&&<div className={s.row}><input aria-label="Hora" type="time" max="11:59" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
- {plan?.status==="planned"&&<><p>5 min de entrada en calor · 3 series por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias.</p>
+ {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" max="11:59" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
+ {plan?.status==="planned"&&<><p>5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias.</p>
  {plan.list.map(name=>{
- const i=movements.findIndex(m=>m[0]===name),last=previous.find(t=>t.plan.list.includes(name))?.plan;
- return <article key={name}><header><div><small>{movements[i][1]}</small><h3>{name}</h3></div><Pose i={i}/></header><p>{movements[i][2]}</p>
- {[0,1,2].map(index=>{
- const id=name+"-"+index,entry=plan.sets[id],before=last?.sets[id];
- return <div key={id}>{before&&<small>Anterior · {before.kg} kg × {before.reps}</small>}
- {!tomorrow&&(entry?<button onClick={()=>save({op:"set",name,index,undo:true})}>✓ {index+1} · {entry.kg} kg × {entry.reps} · Deshacer</button>:<form className={s.row} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);save({op:"set",name,index,kg:Number(f.get("kg")),reps:Number(f.get("reps"))});}}>
- {index+1}<input type="number" name="kg" placeholder="kg" step="0.01" min="0" required defaultValue={before?.kg}/><input name="reps" type="number" min="1" placeholder="reps" required defaultValue={before?.reps??10}/><button>✓ Serie</button></form>)}</div>;})}</article>;})}
+ const i=movements.findIndex(m=>m[0]===name),unloaded=bodyweight(name);
+ return <article key={String(tomorrow)+name}>
+ <header className={s.movement}><div><small>{movements[i][1]}{unloaded?" · Peso corporal":""}</small><h3>{name}</h3></div>
+ <div className={s.pose} role="img" aria-label={name} style={{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
+ <p>{movements[i][2]}</p>
+ {tomorrow?<p>{setCount(plan,name)} series</p>:Array.from({length:setCount(plan,name)},(_,index)=>{
+ const id=name+"-"+index,entry=plan.sets[id],before=priorSet(previous,name,index);
+ return entry?<button key={id} className={s.logged} onClick={()=>save({op:"set",name,index,undo:true})}>✓ {index+1} · {displaySet(name,entry)} <small>Deshacer</small></button>:
+ <form className={s.series} key={id} onSubmit={e=>{
+   e.preventDefault();
+   const f=new FormData(e.currentTarget),raw=String(f.get("kg")??"").trim();
+   save({op:"set",name,index,kg:raw?Number(raw.replace(",",".")):undefined,reps:Number(f.get("reps"))});
+ }}>
+ <span>{index+1}</span>
+ {!unloaded&&<label>Kilos<input name="kg" type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" title="Usa kilos, por ejemplo 12,5" placeholder="Opcional" defaultValue={before.kg?.toString().replace(".",",")} onFocus={e=>e.target.select()}/></label>}
+ <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={before.reps??10} onFocus={e=>e.target.select()}/></label>
+ <button className={s.primary}>✓ Serie</button></form>;})}
+ <button className={s.extra} onClick={()=>save({op:"addSet",name,tomorrow})}>+ Agregar serie</button>
+ </article>;})}
+ {!!options.length&&<form key={String(tomorrow)+options.length} className={s.row} onSubmit={e=>{
+   e.preventDefault();save({op:"addExercise",tomorrow,name:new FormData(e.currentTarget).get("exercise")});
+ }}>
+ <select name="exercise" aria-label="Ejercicio adicional" defaultValue="" required><option disabled value="">Elegir ejercicio</option>
+ {options.map(([name])=><option key={name}>{name}</option>)}</select>
+ <button>+ Agregar ejercicio</button></form>}
  {!tomorrow&&<button className={s.primary} onClick={()=>status("done")}>Finalizar entrenamiento</button>}</>}
  {plan?.status==="done"&&<p>Entrenamiento completado ✓</p>}</section>
- <h2>Progreso</h2>{d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{id} · {v.kg} kg × {v.reps}</p>)}</details>)}</>;
+ <h2>Progreso</h2>{d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{id.slice(0,id.lastIndexOf("-"))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}</details>)}</>;
 }
-function Pose({i}:{i:number}){
- const [x,y,path]=[
- [31,24,"M31 35L21 60 55 60 47 88M31 38L70 38M10 67H35V89"],
- [27,16,"M27 28V60H60L76 85M27 32L16 46 47 42M47 42H95"],
- [30,16,"M30 28V60H60V88M30 32H70M70 20V44"],
- [13,68,"M24 67L54 48 73 38 89 69M24 67H52"],
- [48,23,"M48 34V65H76V88M23 12L20 35 48 38 76 35 73 12M12 9H85"],
- [46,14,"M46 25V55L43 81 57 90M46 34L71 42M74 16V90"],
- [22,14,"M22 25V56H90M22 31L13 56M9 64H53V89"],
- [41,14,"M41 25V55L35 89M41 29L49 51 67 29M59 24L76 33"],
- [59,15,"M56 26L41 58 26 90M56 31H85M86 6V92"],
- [67,27,"M58 34L26 53 38 68 36 90M50 39L56 72"],
- [50,16,"M50 28V56M50 56L36 89M50 56L64 89M7 32H93"],
- [46,14,"M46 26V54L42 90M46 54L86 76M46 30L15 38M15 20V90"]
- ][i];
- return <svg width="86" height="86" viewBox="0 0 100 100" aria-label={movements[i][0]}><rect width="100" height="100" rx="20" fill="#dff5ec"/><circle cx={x} cy={y} r="9" fill="#19a67e"/><path stroke="#17574e" strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" d={String(path)}/></svg>;
+function displaySet(name:string,entry:SetLog){
+ const weight=bodyweight(name)||entry.kg==null?"":entry.kg.toLocaleString("es-CL")+" kg × ";
+ return weight+entry.reps+" reps";
 }

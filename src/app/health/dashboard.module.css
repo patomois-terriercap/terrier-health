@@ -44,3 +44,14 @@
 @media(max-width:1180px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.grid,.hero,.split{grid-template-columns:1fr;gap:12px}}
 @media(max-width:767px){.page{margin:0;padding:90px 14px 36px}.inner nav a{font-size:12px;padding:8px 6px;gap:4px}.inner nav svg{font-size:16px}.hero{padding:22px}.inner button{padding:10px}.row{gap:5px}.ring{max-width:210px}.ring strong{font-size:55px}.inner h2{font-size:23px}.inner input{font-size:16px}}
+.inner .movement{flex-wrap:nowrap}
+.movement>div:first-child{flex:1;overflow-wrap:anywhere}
+.pose{width:min(45%,260px);aspect-ratio:4/3;border-radius:14px;background:white url(/gym-poses.webp) no-repeat;background-size:300% 400%;border:1px solid var(--line)}
+.inner form.series{display:flex;gap:6px;align-items:flex-end;margin:12px 0;max-width:430px}
+.series label{min-width:0;flex:1;font-size:12px;color:var(--mut)}
+.series span{line-height:44px;color:var(--mut)}
+.inner .series input,.inner .series button{height:44px;padding:6px;white-space:nowrap}
+.inner .series input{font-size:16px}
+.inner .series input::placeholder{font-size:12px}
+.inner .logged{margin:10px 0;color:var(--green);justify-content:space-between;width:min(100%,430px)}
+.inner .extra{border:0;color:var(--green);padding:8px 0;font-weight:600}
