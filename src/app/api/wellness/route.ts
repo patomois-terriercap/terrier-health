@@ -3,7 +3,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {preferences,score,slots,workout,bodyweight,setCount,expandPlan,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -73,8 +73,9 @@ export async function POST(req:Request){
     return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p).total}))});
   }
   if(op==="gym"){
-    const plans=(await days.where("gymDate","<=",tomorrow).orderBy("gymDate","desc").limit(60).get()).docs.map(d=>({date:d.id,plan:d.get("plan")}));
-    return reply({plans,today,tomorrow});
+    const records=(await days.where("gymDate","<=",tomorrow).orderBy("gymDate","desc").limit(60).get()).docs.map(d=>({date:d.id,plan:d.get("plan"),runs:d.get("runs")}));
+    return reply({plans:records.filter(r=>r.plan).map(({date,plan})=>({date,plan})),
+      runs:records.flatMap(r=>(r.runs??[]).map((run:object)=>({...run,date:r.date}))),today,tomorrow});
   }
   if(op==="check"){
     const [d,next,activity]=await Promise.all([days.doc(today).get(),days.doc(tomorrow).get(),db.doc("health_history/exercise/days/"+today).get()]);
@@ -83,7 +84,7 @@ export async function POST(req:Request){
   const key=b.tomorrow===true?tomorrow:today;
   check(key===today||["plan","status","addExercise","addSet"].includes(op));
   const ref=days.doc(key);
-  const last=op==="plan"?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p.status==="done"):undefined;
+  const last=op==="plan"?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p?.status==="done"):undefined;
   const result=await db.runTransaction(async tx=>{
     const d=(await tx.get(ref)).data() as Journal|undefined;
     const changes:Partial<Journal>&{bodyDate?:string,gymDate?:string}={date:key};
@@ -97,6 +98,13 @@ export async function POST(req:Request){
     else if(op==="body"){
       for(const k of ["kg","muscle","fat"] as const)if(b[k]!=null){check(valid(b[k],0.1,k==="fat"?100:400));changes[k]=b[k];}
       check(Object.keys(changes).length>1);changes.bodyDate=key;
+    }else if(op==="treadmill"){
+      check(b.date===today&&typeof b.id==="string"&&uuid.test(b.id));
+      const run={id:b.id,minutes:b.minutes,km:b.km,incline:b.incline};
+      check(validRun(run));
+      const runs=d?.runs??[];
+      changes.runs=runs.some(r=>r.id===run.id)?runs.map(r=>r.id===run.id?run:r):[...runs,run];
+      changes.gymDate=key;
     }else if(op==="plan"){
       check(/^([0-9]|0[0-9]|1[01]):[0-5]\d$/.test(b.time)&&[30,40,50,60].includes(b.minutes));
       check(!Object.keys(d?.plan?.sets??{}).length);

@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,useRef,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -10,7 +10,7 @@ const stamp=(d:string)=>d.split("-").reverse().slice(0,2).join("/");
 const fmt=(n?:number|null,u="")=>n==null?"—":n.toLocaleString("es-CL",{maximumFractionDigits:1})+u;
 const duration=(n?:number)=>n==null?"—":Math.floor(n/60)+" h "+n%60+" min";
 const clock=(v:string)=>new Date(v).toLocaleTimeString("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit"});
-type Data={today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
+type Data={runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
 async function send(payload:object){
  const file=payload instanceof File;
  const res=await fetch("/api/wellness",{method:"POST",headers:file?{"Content-Type":"application/pdf","x-name":encodeURIComponent(payload.name),"x-date":new Date().toLocaleDateString("sv-SE",{timeZone:"America/Santiago"})}:{"Content-Type":"application/json"},body:file?payload:JSON.stringify(payload)});
@@ -154,6 +154,7 @@ function Gym({d,save}:{d:Data}&Action){
  const options=movements.filter(([name])=>!plan?.list.includes(name));
  const status=(status:string)=>save({op:"status",tomorrow,status});
  return <><div className={s.row}>{["Hoy","Mañana"].map((v,i)=><button key={v} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>
+ {!tomorrow&&<Treadmill key={d.today} today={d.today} runs={(d.runs??[]).filter(r=>r.date===d.today)} save={save}/>}
  <section><h2>{plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
  {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" max="11:59" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
  {plan?.status==="planned"&&<><p>5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias.</p>
@@ -186,9 +187,44 @@ function Gym({d,save}:{d:Data}&Action){
  <button>+ Agregar ejercicio</button></form>}
  {!tomorrow&&<button className={s.primary} onClick={()=>status("done")}>Finalizar entrenamiento</button>}</>}
  {plan?.status==="done"&&<p>Entrenamiento completado ✓</p>}</section>
- <h2>Progreso</h2>{d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{exerciseLabel(id.slice(0,id.lastIndexOf("-")))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}</details>)}</>;
+ <h2>Progreso</h2>
+ {!!d.runs?.length&&<details><summary>Trotadora · Historial</summary>{d.runs.map(r=><p key={r.id}>{r.date} · {runText(r)}</p>)}</details>}
+ {d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{exerciseLabel(id.slice(0,id.lastIndexOf("-")))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}</details>)}</>;
 }
 function displaySet(name:string,entry:SetLog){
  const weight=bodyweight(name)||entry.kg==null?"":entry.kg.toLocaleString("es-CL")+" kg × ";
  return weight+entry.reps+" reps";
+}
+
+const numberCL=(value:number)=>value.toLocaleString("es-CL",{maximumFractionDigits:2});
+function runText(run:Run){
+ return numberCL(run.minutes)+" min · "+numberCL(run.km)+" km · "+numberCL(run.incline)+" % · "+numberCL(averageSpeed(run.minutes,run.km)??0)+" km/h";
+}
+function Treadmill({today,runs,save}:{today:string,runs:Run[]}&Action){
+ const [draft,setDraft]=useState<{id:string,minutes:string,km:string,incline:string}>();
+ const [error,setError]=useState("");
+ function open(run?:Run){
+   setError("");
+   setDraft({id:run?.id??crypto.randomUUID(),minutes:String(run?.minutes??""),km:String(run?.km??""),incline:String(run?.incline??0)});
+ }
+ const parse=(v:string)=>/^-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$/.test(v.trim())?Number(v.trim().replace(",",".")):NaN;
+ const run=draft&&{id:draft.id,minutes:parse(draft.minutes),km:parse(draft.km),incline:parse(draft.incline)};
+ const speed=run&&averageSpeed(run.minutes,run.km);
+ return <section>
+ <header><h3>Trotadora</h3>{!draft&&<button onClick={()=>open()}>+ Agregar trote</button>}</header>
+ {runs.map(r=><div key={r.id} className={s.row}><span>{runText(r)}</span>{!draft&&<button onClick={()=>open(r)}>Editar</button>}</div>)}
+ {draft&&run&&<form onSubmit={async e=>{
+   e.preventDefault();
+   if(!validRun(run)){setError("Revisa los minutos y kilómetros positivos y la inclinación entre −100 y 100 %.");return;}
+   if(await save({op:"treadmill",date:today,...run}))setDraft(undefined);
+   else setError("No se guardó el trote. Inténtalo de nuevo.");
+ }}>
+ <div className={s.runFields}>{(["minutes","km","incline"] as const).map((field,i)=>
+ <label key={field}>{["Minutos","Distancia (km)","Inclinación (%)"][i]}
+ <input inputMode="decimal" required value={draft[field]} onFocus={e=>e.target.select()} onChange={e=>{setError("");setDraft({...draft,[field]:e.target.value});}}/></label>)}</div>
+ <output>Velocidad promedio · <strong>{speed?numberCL(speed)+" km/h":"—"}</strong></output>
+ {error&&<span role="alert">{error}</span>}
+ <div className={s.row}><button className={s.primary}>Guardar trote</button><button type="button" onClick={()=>setDraft(undefined)}>Cancelar</button></div>
+ </form>}
+ </section>;
 }

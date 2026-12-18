@@ -55,3 +55,6 @@
 .inner .series input::placeholder{font-size:12px}
 .inner .logged{margin:10px 0;color:var(--green);justify-content:space-between;width:min(100%,430px)}
 .inner .extra{border:0;color:var(--green);padding:8px 0;font-weight:600}
+.runFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr));gap:10px;max-width:540px}
+.runFields label{min-width:0;font-size:13px;color:var(--mut)}
+.inner .runFields input{font-size:16px;padding:10px}
