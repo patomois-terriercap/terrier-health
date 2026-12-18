@@ -36,24 +36,62 @@ const pretty=(n:number)=>n.toLocaleString("es-CL",{maximumFractionDigits:2});
 function duration(n:number) {
   return n<60 ? n+" min" : Math.floor(n/60)+" h "+n%60+" min";
 }
-function line(metric:Metric, values:Row[]) {
-  if(!values.length)return "";
-  if(metric==="sleep"){
-    const nights=values.filter(v=>row(v.metadata).nap!==true && number(row(v.summary).minutesAsleep)!==null);
-    const rank=(v:Row)=>Number(row(v.metadata).mainSleep===true)*10000+Number(row(v.summary).minutesAsleep);
-    const v=nights.sort((a,b)=>rank(b)-rank(a))[0];
-    if(!v)return "";
-    const summary=row(v.summary);
+const clock=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+export function sleepLine(values:Row[],detail:boolean){
+  const sessions=values.flatMap(v=>{
+    const summary=row(v.summary), interval=row(v.interval), meta=row(v.metadata);
+    const asleep=number(summary.minutesAsleep);
+    if(asleep===null || asleep===0)return [];
+    const start=Date.parse(String(interval.startTime)),end=Date.parse(String(interval.endTime));
     const stages=Array.isArray(summary.stagesSummary)?summary.stagesSummary.map(row):[];
-    const parts=["Sueño "+duration(Number(summary.minutesAsleep))];
-    for(const [code,label] of [["DEEP","profundo"],["LIGHT","ligero"],["REM","REM"]]){
-      const minutes=number(stages.find(s=>s.type===code)?.minutes);
-      if(minutes!==null)parts.push(label+" "+duration(minutes));
-    }
-    const awake=number(summary.minutesAwake);
-    if(awake!==null)parts.push("despierto "+duration(awake));
-    return parts.join(" · ");
+    return [{start,end,timed:end>start,asleep,main:meta.mainSleep===true,nap:meta.nap===true,
+      awake:number(summary.minutesAwake),stages}];
+  });
+  // Prefer a consolidated session over its constituent records. Never sum overlaps.
+  sessions.sort((a,b)=>Number(b.timed)-Number(a.timed)||b.asleep-a.asleep||Number(b.main)-Number(a.main));
+  const unique:typeof sessions=[];
+  for(const s of sessions){
+    if(!s.timed || unique.some(u=>s.start<u.end && u.start<s.end))continue;
+    unique.push(s);
   }
+  if(!unique.length){
+    const fallback=sessions.find(s=>s.main)||sessions.find(s=>!s.nap);
+    if(!fallback)return "";
+    unique.push(fallback);
+  }
+  unique.sort((a,b)=>a.start-b.start);
+  const main=unique.find(s=>s.main)??unique.filter(s=>!s.nap).sort((a,b)=>b.asleep-a.asleep)[0];
+  const night=unique.filter(s=>{
+    if(!main || s===main)return s===main;
+    // Morning continuation, even when classified as a nap. Keep daytime naps separate.
+    const gap=Math.max(s.start-main.end,main.start-s.end);
+    return gap<=4*3600000 && Number(clock.format(Math.max(s.end,main.end)).slice(0,2))<12;
+  });
+  const naps=unique.filter(s=>!night.includes(s));
+  const total=(list:typeof unique)=>list.reduce((n,s)=>n+s.asleep,0);
+  const parts:string[]=[];
+  if(night.length){
+    parts.push("Sueño "+duration(total(night))+(night.length>1?" ("+night.length+" tramos)":""));
+    for(const [code,label] of [["DEEP","profundo"],["LIGHT","ligero"],["REM","REM"]]){
+      const times=night.map(s=>number(s.stages.find(t=>t.type===code)?.minutes));
+      if(times.every(n=>n!==null))parts.push(label+" "+duration(times.reduce((a,b)=>a+b,0)));
+    }
+    if(night.every(s=>s.awake!==null)){
+      const gaps=night.reduce((n,s,i)=>i?n+s.start-night[i-1].end:n,0);
+      const awake=night.reduce((n,s)=>n+Number(s.awake),0);
+      parts.push("despierto "+duration(awake+Math.round(gaps/60000)));
+    }
+  }
+  if(naps.length)parts.push("Otros descansos "+duration(total(naps)));
+  let result=parts.join(" · ");
+  if(detail)for(const s of unique){
+    if(s.timed)result+="\n"+clock.format(s.start)+"–"+clock.format(s.end)+" · "+duration(s.asleep)+(naps.includes(s)?" (aparte)":"");
+  }
+  return result;
+}
+function line(metric:Metric, values:Row[],detail:boolean) {
+  if(!values.length)return "";
+  if(metric==="sleep")return sleepLine(values,detail);
   if(metric==="exercise"){
     return values.slice(0,5).map(v=>{
       const name=typeof v.displayName==="string"?v.displayName.replace(/[\p{C}]/gu," ").slice(0,48):"Entrenamiento";
@@ -93,7 +131,7 @@ export async function answer(db:Firestore,topic:Topic,period:string,now=new Date
     const date=addDays(end,-i);
     const parts=await Promise.all(topics[topic].map(async metric=>{
       const points=await readDay(db,metric,date);
-      return line(metric,(points??[]).map(p=>row(p.value)));
+      return line(metric,(points??[]).map(p=>row(p.value)),topic==="sueno" && count===1);
     }));
     const data=parts.filter(Boolean);
     lines.push(date.split("-").reverse().join("/")+" · "+(data.join(count>1?" · ":"\n")||"Sin datos para esta consulta"));
