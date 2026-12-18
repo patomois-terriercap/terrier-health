@@ -1,0 +1,34 @@
+"use client";
+import { useState } from "react";
+
+export default function ChazzPanel(){
+  const [code,setCode]=useState("");
+  const [linked,setLinked]=useState<boolean>();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState(false);
+  async function run(action:"link"|"remove"|"status"){
+    setBusy(true);
+    setError(false);
+    try{
+      const r=await fetch("/api/chazz-health",{method:"POST",headers:{
+        "x-terrier-binding":action,...(action==="link"?{"x-chazz-digest":code.trim()}:{})
+      }});
+      if(!r.ok)throw Error();
+      setLinked((await r.json()).linked);
+      setCode("");
+    }catch{setError(true);}
+    finally{setBusy(false);}
+  }
+  return <details className="mt-5 rounded-3xl border border-line bg-surface p-6"
+    onToggle={e=>{if(e.currentTarget.open)void run("status");}}>
+    <summary className="cursor-pointer font-medium">Chazz · Telegram</summary>
+    <p className="my-4 text-sm text-muted">Acceso de solo lectura a tus resúmenes de salud.</p>
+    {linked===true?<><p className="mb-3">Chazz vinculado</p>
+      <button className="underline" disabled={busy} onClick={()=>run("remove")}>Revocar acceso</button></>:
+    linked===false?<><p>Envía /salud vincular a tu bot privado. Pega aquí solo el código que te entregue tu propio Chazz.</p>
+      <input aria-label="Código de Chazz" className="my-4 w-full rounded-xl border border-line bg-transparent p-3" autoComplete="off" autoCapitalize="none" spellCheck={false}
+        value={code} placeholder="Código de vinculación" onChange={e=>setCode(e.target.value)}/>
+      <button className="rounded-full bg-white px-5 py-3 text-black disabled:opacity-50" disabled={busy||!/^[a-f0-9]{64}$/.test(code.trim())} onClick={()=>run("link")}>Vincular Chazz</button></>:null}
+    <p role="status">{busy?"Consultando…":error?"No se pudo confirmar el estado. Recarga la página.":""}</p>
+  </details>;
+}
