@@ -41,7 +41,7 @@ export default function Coverage() {
   ];
   const summary = report && groups && [
     "Google Health · 14 días completos desde " + report.local.start + " (SpO₂ diaria desde " + report.oxygenUtc.start + " UTC)",
-    "Peso · 365 días completos desde " + report.weight.start,
+    "Peso · 6 meses calendario desde " + report.weight.start,
     report.sleepFields.length ? "Sueño · Campos observados en la muestra: " + report.sleepFields.join(", ") : "",
     ...groups.map(g => g.label + " (" + g.rows.length + ")\n" +
       g.rows.map(r => r.id + (g === groups[2] ? " [" + r.status + "]" : "")).join(", ")),
@@ -52,7 +52,7 @@ export default function Coverage() {
     <section className="mt-8 rounded-3xl bg-[var(--surface)] p-6 shadow-sm">
       <p className="text-xs font-semibold tracking-widest text-[var(--good)]">TERRIER HEALTH</p>
       <h1 className="my-3 text-3xl font-semibold">Cobertura de Google Health</h1>
-      <p className="mb-5 text-[var(--text-secondary)]">Revisa 39 tipos de datos de los últimos 14 días completos, salvo el peso, que se revisa en los últimos 365 días completos. El informe solo muestra disponibilidad. Una categoría vacía puede tener datos más antiguos.</p>
+      <p className="mb-5 text-[var(--text-secondary)]">Revisa 39 tipos de datos de los últimos 14 días completos, salvo el peso, que se revisa en los últimos 6 meses calendario hasta ayer. El informe solo muestra disponibilidad. Una categoría vacía puede tener datos más antiguos.</p>
       {!report && <button disabled={busy} onClick={run} className="rounded-full bg-[var(--ink)] px-5 py-3 text-[var(--ink-contrast)] disabled:opacity-60">
         {busy ? "Consultando Google Health…" : "Comprobar cobertura"}
       </button>}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkCoverage } from "../src/lib/health-coverage.ts";
+import { checkCoverage, initialHistory } from "../src/lib/health-coverage.ts";
 
 const date = new Date("2026-12-18T01:00:00Z");
 
@@ -57,7 +57,7 @@ for (const status of [401, 429]) {
   });
 }
 
-test("sleep and heart rate on page two, beta routing and year of weight", async () => {
+test("sleep and heart rate on page two, beta routing and six months of weight", async () => {
   const beta = [];
   const filters = [];
   const report = await checkCoverage("secret", date, async url => {
@@ -74,7 +74,7 @@ test("sleep and heart rate on page two, beta routing and year of weight", async 
   });
   assert.deepEqual(beta.sort(), ["heart-rate-notification","running-vertical-oscillation",
     "skin-temperature-sensors","speed","step-cadence","stride-length"]);
-  assert.deepEqual(filters, ['weight.sample_time.civil_time >= "2025-12-17" AND weight.sample_time.civil_time < "2026-12-17"']);
+  assert.deepEqual(filters, ['weight.sample_time.civil_time >= "2026-06-17" AND weight.sample_time.civil_time < "2026-12-17"']);
   assert.deepEqual(report.rows.filter(r=>r.status==="present").map(r=>r.id),["heart-rate","sleep"]);
   assert.deepEqual(report.sleepFields,["horarios","duración","siestas","profundo","REM"]);
   assert.ok(!JSON.stringify(report).includes("secret"));
@@ -90,4 +90,11 @@ test("repeated cursors and truncated searches remain inconclusive", async () => 
   });
   assert.deepEqual(calls,{sleep:2,weight:4});
   assert.equal(report.rows.filter(r=>r.status==="inconclusive").length,2);
+});
+
+test("single six-month window in Santiago, clamped at month end", () => {
+  assert.deepEqual(initialHistory(date), {start:"2026-06-17", through:"2026-12-17"});
+  assert.equal(initialHistory(new Date("2024-08-31T12:00Z")).start,"2024-02-29");
+  assert.equal(initialHistory(new Date("2026-08-31T12:00Z")).start,"2026-02-28");
+  assert.equal(initialHistory(new Date("2026-03-31T12:00Z")).start,"2025-09-30");
 });
