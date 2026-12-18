@@ -6,7 +6,7 @@ import type { checkCoverage } from "@/lib/health-coverage";
 
 type Report = Awaited<ReturnType<typeof checkCoverage>>;
 
-export default function Coverage() {
+export default function Coverage({ embedded = false }: { embedded?: boolean } = {}) {
   const [report, setReport] = useState<Report>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -47,11 +47,11 @@ export default function Coverage() {
       g.rows.map(r => r.id + (g === groups[2] ? " [" + r.status + "]" : "")).join(", ")),
   ].join("\n\n");
 
-  return <main lang="es" className="mx-auto max-w-3xl px-5 py-12">
-    <Link href="/" className="text-sm underline">← Volver a Salud</Link>
+  return <div lang="es" className={embedded ? "" : "mx-auto max-w-3xl px-5 py-12"}>
+    {!embedded && <Link href="/" className="text-sm underline">← Volver a Salud</Link>}
     <section className="mt-8 rounded-3xl bg-[var(--surface)] p-6 shadow-sm">
       <p className="text-xs font-semibold tracking-widest text-[var(--good)]">TERRIER HEALTH</p>
-      <h1 className="my-3 text-3xl font-semibold">Cobertura de Google Health</h1>
+      <h2 className="my-3 text-3xl font-semibold">Cobertura de Google Health</h2>
       <p className="mb-5 text-[var(--text-secondary)]">Revisa 39 tipos de datos de los últimos 14 días completos, salvo el peso, que se revisa en los últimos 6 meses calendario hasta ayer. El informe solo muestra disponibilidad. Una categoría vacía puede tener datos más antiguos.</p>
       {!report && <button disabled={busy} onClick={run} className="rounded-full bg-[var(--ink)] px-5 py-3 text-[var(--ink-contrast)] disabled:opacity-60">
         {busy ? "Consultando Google Health…" : "Comprobar cobertura"}
@@ -69,5 +69,5 @@ export default function Coverage() {
       </>}
       <p role="status" className="mt-3 text-sm">{message}</p>
     </section>
-  </main>;
+  </div>;
 }
