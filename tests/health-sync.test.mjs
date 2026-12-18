@@ -140,3 +140,32 @@ test("legacy retry isolates one bad date and respects the observation offset", {
   assert.equal(calls.at(-1),"2026-12-14");
   assert.ok(final.completed);
 });
+
+test("same provider IDs preserve distinct values, collapse duplicates and clip neighboring HRV days", {skip:!local},async t=>{
+  const hooks=registerHooks({resolve(name,context,next){
+    return next(["./dates","./health-coverage","./health-history"].includes(name)?name+".ts":name,context);
+  }});
+  const {syncHistory}=await import("../src/lib/health-sync.ts");
+  hooks.deregister();
+  const db=new Firestore({projectId:"demo-variant-"+randomUUID().slice(0,8)});
+  t.after(()=>db.terminate());
+  const id="daily-heart-rate-variability";
+  const date="2026-07-19";
+  const window={start:date,through:date};
+  const reset=()=>db.collection("health_sync").doc("manual").set({plan:{window,utcThrough:date,
+    remaining:[],total:832,updated:3936,unchanged:0,completed:null,skipped:[{id,...window,retry:[date]}]}});
+  const rows=[{day:18,v:44},{day:19,v:33},{day:19,v:35},{v:33,day:19},{day:20,v:50}];
+  const run=()=>syncHistory(db,async()=>"token",new Date("2026-12-17T17:00Z"),async url=>{
+    assert.match(url.searchParams.get("filter"),/2026-07-17.*2026-07-22/);
+    return Response.json({dataPoints:rows.map(r=>({name:"same",dailyHeartRateVariability:{
+      date:{year:2026,month:7,day:r.day},v:r.v}}))});
+  });
+  await reset();
+  assert.equal((await run()).done,832);
+  const data=await readDay(db,id,date);
+  assert.deepEqual(data.map(p=>p.value.v).sort(),[33,35]);
+  assert.equal(await readDay(db,id,"2026-07-18"),null);
+  rows.reverse();
+  await reset();
+  assert.equal((await run()).unchanged,1);
+});

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Firestore } from "@google-cloud/firestore";
 import { addDays, civilDate } from "./dates";
 import { initialHistory, type Metric } from "./health-coverage";
@@ -45,8 +45,33 @@ function asCivil(day: string) {
   return {date:{year,month,day:date}};
 }
 
+// A provider ID (or fallback timestamp) can describe more than one measurement.
+// Sort object keys recursively, preserving array order. Only disambiguate collisions.
+// Each fully fetched day replaces its earlier snapshot, including any corrected values.
+function separateVariants(points:{id:string;value:Value}[]) {
+  const seen=new Set<string>();
+  const collisions=new Set<string>();
+  for(const p of points) {
+    if(seen.has(p.id))collisions.add(p.id);
+    seen.add(p.id);
+  }
+  const unique=new Map<string,{id:string;value:Value}>();
+  for(const p of points){
+    if(!collisions.has(p.id)) {unique.set(p.id,p);continue;}
+    const canonical=JSON.stringify(p.value,(_,v)=>v && typeof v==="object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+    const key=p.id+"#"+createHash("sha256").update(canonical).digest("hex");
+    unique.set(key,{id:key,value:JSON.parse(canonical)});
+  }
+  return [...unique.values()];
+}
+
 async function loadSeries(id: Id, token: string, start: string, through: string, signal: AbortSignal, request: typeof fetch) {
   const end = addDays(through,1);
+  // Widen HRV reads at calendar boundaries, then select by the returned daily date.
+  const hrv=id==="daily-heart-rate-variability";
+  const queryStart=hrv?addDays(start,-2):start;
+  const queryEnd=hrv?addDays(end,2):end;
   const total = totals.has(id);
   const suffix = id === "sleep" ? "interval.civil_end_time" : intervals.has(id) ?
     "interval.civil_start_time" : samples.has(id) ? "sample_time.civil_time" : "date";
@@ -66,7 +91,7 @@ async function loadSeries(id: Id, token: string, start: string, through: string,
       init.method = "POST";
       init.body = JSON.stringify({range:{start:asCivil(start),end:asCivil(end)},windowSizeDays:1,pageToken:cursor});
     } else {
-      url.searchParams.set("filter",field + ' >= "' + start + '" AND ' + field + ' < "' + end + '"');
+      url.searchParams.set("filter",field + ' >= "' + queryStart + '" AND ' + field + ' < "' + queryEnd + '"');
       url.searchParams.set("pageSize",id === "sleep" || id === "exercise" ? "25" : "5000");
       if (cursor) url.searchParams.set("pageToken",cursor);
     }
@@ -90,7 +115,10 @@ async function loadSeries(id: Id, token: string, start: string, through: string,
         samples.has(id) ? value.sampleTime?.civilTime?.date : value.date) ||
         (stamp && observedDay(stamp,offset));
       if (!date) throw Error("Missing date");
-      if (date < start || date >= end) throw Error("Unexpected date");
+      if (date < start || date >= end) {
+        if(hrv && date>=queryStart && date<queryEnd)continue;
+        throw Error("Unexpected date");
+      }
       const points = days.get(date) ?? [];
       const pointId = total ? date : row.name || stamp || (samples.has(id) || intervals.has(id) || id==="sleep" ? null : date);
       if (!pointId || typeof pointId !== "string") throw Error("Missing point ID");
@@ -103,6 +131,9 @@ async function loadSeries(id: Id, token: string, start: string, through: string,
       seen.add(cursor);
     }
   } while (cursor);
+  for (const [date,points] of days) {
+    if(isolated.has(id) && points.length>1)days.set(date,separateVariants(points));
+  }
   return days;
 }
 
