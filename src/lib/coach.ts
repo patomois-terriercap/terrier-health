@@ -11,8 +11,10 @@ export type Journal={date:string, meals?:Meal[],water?:number,mood?:number,food?
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
 export const legPress="Prensa de piernas";
+export const ropePushdown="Extensión de tríceps en polea alta con cuerda";
 const machines=new Map([
  [legPress,"LEG PRESS"],
+ [ropePushdown,"TRICEPS ROPE PUSHDOWN"],
  ["Remo sentado","LOW ROW"],
  ["Press de pecho","CHEST PRESS"],
  ["Jalón al pecho","LAT PULLDOWN"],
@@ -37,7 +39,8 @@ export const movements=[
  ["Bisagra de cadera","Cadera","Lleva la cadera atrás con el tronco estable."],
  ["Apertura inversa","Espalda","Abre los brazos sin elevar los hombros."],
  ["Abducción de cadera","Piernas","Con apoyo, separa una pierna lateralmente y vuelve."],
- [legPress,"Piernas · Technogym","Apoya ambos pies en la plataforma y empuja con la espalda apoyada. Vuelve con control."]
+ [legPress,"Piernas · Technogym","Apoya ambos pies en la plataforma y empuja con la espalda apoyada. Vuelve con control."],
+ [ropePushdown,"Brazos · Tríceps","Mantén los codos junto al torso, extiende los brazos hacia abajo y vuelve con control."]
 ];
 const unloaded = new Set(["Sentadilla al banco","Puente de glúteos","Elevación de talones","Flexión en pared","Bisagra de cadera","Abducción de cadera"]);
 export const bodyweight=(name:string)=>unloaded.has(name);

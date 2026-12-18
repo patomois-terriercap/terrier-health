@@ -77,3 +77,13 @@ test("Technogym labels keep the original workout history keys",()=>{
    assert.deepEqual(priorSet([p],name,0),{kg:25,reps:10});
  }
 });
+import {ropePushdown} from "../src/lib/coach.ts";
+test("rope pushdown can be added to an active session without changing logged sets",()=>{
+ const p=workout("09:00",40);
+ p.sets["Remo sentado-0"]={kg:30,reps:10};
+ assert(expandPlan(p,"addExercise",ropePushdown));
+ assert(!expandPlan(p,"addExercise",ropePushdown));
+ assert(!bodyweight(ropePushdown));
+ assert.equal(exerciseLabel(ropePushdown),"TRICEPS ROPE PUSHDOWN · Extensión de tríceps en polea alta con cuerda");
+ assert.deepEqual(p.sets,{"Remo sentado-0":{kg:30,reps:10}});
+});
