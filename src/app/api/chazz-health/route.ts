@@ -1,3 +1,6 @@
+import { getStoredAccessToken } from "@/lib/google-oauth";
+import { isConfigured } from "@/lib/session";
+import { syncTelegram } from "@/lib/health-sync";
 import { getDatabase } from "@/lib/firestore";
 import { getPortalSession } from "@/lib/portal-session";
 import { answer, authorized, binding, validQuery } from "@/lib/chazz-health";
@@ -23,6 +26,18 @@ export async function POST(req:Request){
     if(!/^Bearer [a-f0-9]{64}$/.test(auth))return reply(401);
     const db=getDatabase();
     if(!await authorized(db,auth.slice(7)))return reply(401);
+    const operation=req.headers.get("x-health-action");
+    if(operation!==null){
+      if(operation!=="sync" || req.headers.has("x-health-topic") || req.headers.has("x-health-period"))return reply(400);
+      if(!isConfigured())return reply(503);
+      try{
+        return reply(200,{answer:await syncTelegram(db,getStoredAccessToken)});
+      }catch(error){
+        if(error instanceof Error && error.message==="busy")return reply(409);
+        if(error instanceof Error && error.message==="recent")return reply(429);
+        throw error;
+      }
+    }
     const topic=req.headers.get("x-health-topic")??"";
     const period=req.headers.get("x-health-period")??"";
     if(!validQuery(topic,period))return reply(400);
