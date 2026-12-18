@@ -1,4 +1,4 @@
-# Cortex Health · Fase 1A
+# Cortex Health · Fase 1B
 
 Esta prueba manual comprueba la presencia de registros en Google Health. No identifica el dispositivo de origen ni evalúa la salud. No se ejecuta al abrir el dashboard. No cambia permisos ni almacena mediciones.
 
@@ -10,10 +10,10 @@ Con Node 24, ejecutar `node --experimental-strip-types --test tests/health-cover
 
 Con la rama desplegada, iniciar sesión en Terrier Health, abrir /diagnostico y pulsar «Comprobar cobertura». Usar «Copiar informe» para recuperar los estados. No se necesitan herramientas de desarrollador.
 
-Se esperan 39 filas, incluidas las siete integraciones existentes. Revisar los últimos 14 días completos en Santiago y las fechas UTC separadas para SpO₂ diaria. Cada ejecución realiza una solicitud a Terrier y hasta 39 consultas de datos a Google, en tandas de tres. No hay llamadas a modelos. Límite de 25 segundos para la consulta de métricas. El token se obtiene mediante la conexión existente.
+Se esperan 39 filas, incluidas las siete integraciones existentes. Revisar los últimos 14 días completos en Santiago y las fechas UTC separadas para SpO₂ diaria. Cada ejecución realiza una solicitud a Terrier y 39 consultas iniciales a Google y hasta tres páginas adicionales por serie si hace falta, en tandas de tres. No hay llamadas a modelos. Límite de 25 segundos para la consulta de métricas. El token se obtiene mediante la conexión existente.
 
 - present indica que se recibió el campo esperado. En un agregado puede incluir ceros. Comprobar después el origen y los valores antes de usarlo en el score.
-- empty solo indica que no hubo registros en la ventana. Para peso y otras series esporádicas revisar un intervalo mayor en la siguiente etapa.
+- empty solo indica que no hubo registros en la ventana. El peso utiliza 365 días completos en Santiago. Los campos de sueño se resumen a partir de la primera página con sesiones, sin publicar valores. Las seis series de notificaciones de pulso, sensores de temperatura, velocidad, cadencia, longitud de zancada y oscilación vertical se consultan en v4beta.
 - inconclusive o invalid requieren revisar el formato y la paginación.
 - http_400 requiere revisar filtros. http_403 requiere revisar permisos o restricciones de la cuenta. http_401 y http_429 detienen las tandas restantes.
 - skipped, timeout y failed indican pruebas pendientes. No convertir a cero ni generar alertas.
