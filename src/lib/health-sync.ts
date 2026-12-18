@@ -30,9 +30,16 @@ const localDay = (d: Date) => new Intl.DateTimeFormat("sv-SE",{timeZone:zone}).f
 type Civil = { year?: number; month?: number; day?: number };
 type Value = {
   date?: Civil;
-  interval?: { civilStartTime?: {date?:Civil}; civilEndTime?: {date?:Civil}; startTime?:string; endTime?:string };
-  sampleTime?: { civilTime?: {date?:Civil}; physicalTime?: string };
+  interval?: { civilStartTime?: {date?:Civil}; civilEndTime?: {date?:Civil}; startTime?:string; endTime?:string; startUtcOffset?:string; endUtcOffset?:string };
+  sampleTime?: { civilTime?: {date?:Civil}; physicalTime?: string; utcOffset?:string };
 };
+function observedDay(stamp:string, offset?:string) {
+  const time=Date.parse(stamp);
+  if(!Number.isFinite(time))throw Error("Missing date");
+  if(offset && /^-?\d+(?:\.\d+)?s$/.test(offset))
+    return new Date(time+Number.parseFloat(offset)*1000).toISOString().slice(0,10);
+  return localDay(new Date(time));
+}
 function asCivil(day: string) {
   const [year,month,date] = day.split("-").map(Number);
   return {date:{year,month,day:date}};
@@ -75,12 +82,15 @@ async function loadSeries(id: Id, token: string, start: string, through: string,
       if (!value || typeof value !== "object") throw Error("Missing metric");
       const stamp = id === "sleep" ? value.interval?.endTime :
         samples.has(id) ? value.sampleTime?.physicalTime : value.interval?.startTime;
+      const offset = samples.has(id) ? value.sampleTime?.utcOffset :
+        id === "sleep" ? value.interval?.endUtcOffset : value.interval?.startUtcOffset;
       const date = civilDate(total ? row.civilStartTime?.date :
         id === "sleep" ? value.interval?.civilEndTime?.date :
         intervals.has(id) ? value.interval?.civilStartTime?.date :
         samples.has(id) ? value.sampleTime?.civilTime?.date : value.date) ||
-        (stamp && localDay(new Date(stamp)));
-      if (!date || date < start || date >= end) throw Error("Unexpected date");
+        (stamp && observedDay(stamp,offset));
+      if (!date) throw Error("Missing date");
+      if (date < start || date >= end) throw Error("Unexpected date");
       const points = days.get(date) ?? [];
       const pointId = total ? date : row.name || stamp || (samples.has(id) || intervals.has(id) || id==="sleep" ? null : date);
       if (!pointId || typeof pointId !== "string") throw Error("Missing point ID");
@@ -106,7 +116,21 @@ export async function lastReport(db: Firestore): Promise<SyncReport | null> {
 }
 
 type Window = ReturnType<typeof initialHistory>;
-type Task = { id:Id; start:string; through:string };
+type Task = { id:Id; start:string; through:string; retry?:string[]; reason?:string };
+const isolated = new Set<Id>(["respiratory-rate-sleep-summary","daily-heart-rate-zones","daily-heart-rate-variability","sedentary-period"]);
+function fault(code:string) {
+  if (/^[45]\d\d$/.test(code)) return "Google HTTP "+code;
+  const messages:Record<string,string>={
+    "Missing date":"sin fecha","Unexpected date":"fecha fuera del intervalo",
+    "Missing metric":"falta el indicador","Missing point ID":"falta identificador",
+    "Conflicting observations":"identificador repetido con valores distintos",
+    "Incomplete":"paginación incompleta","Invalid page":"página inválida",
+    "Not committed":"escritura pendiente","Daily payload too large":"bloque demasiado grande",
+    "Invalid value":"valor inválido","Invalid observation":"registro inválido",
+    "Invalid history key":"fecha inválida","Outside initial window":"fuera de rango"
+  };
+  return Object.hasOwn(messages,code)?messages[code]:"error de lectura o escritura";
+}
 type Plan = {
   window:Window; utcThrough:string; remaining:Task[]; total:number;
   skipped:Task[]; updated:number; unchanged:number; completed:string|null;
@@ -135,6 +159,7 @@ function begin(now:Date): Plan {
 }
 function progress(p:Plan) {
   return {...p.window,total:p.total,done:p.total-p.remaining.length-p.skipped.length,
+    issues:p.skipped.map(t=>({label:series[t.id],start:t.start,through:t.through,dates:t.retry??[],reason:t.reason??"sin detalle previo"})),
     pending:p.remaining.length,failed:[...new Set(p.skipped.map(job=>series[job.id]))],
     updated:p.updated,unchanged:p.unchanged,completed:p.completed};
 }
@@ -182,7 +207,14 @@ async function run(db:Firestore,getToken:()=>Promise<string>,now:Date,request:ty
       await finish({});
       return {report,progress:progress(plan)};
     }
-    if(history && !plan.remaining.length)plan.remaining=plan.skipped.splice(0);
+    if(history && !plan.remaining.length){
+      plan.remaining=plan.skipped.splice(0).map(task=>{
+        if(!isolated.has(task.id)||task.retry||task.start===task.through)return task;
+        const retry:string[]=[];
+        for(let d=task.start;d<=task.through;d=addDays(d,1))retry.push(d);
+        return {...task,retry};
+      });
+    }
     const queue=history?plan.remaining:tasks(report,now.toISOString().slice(0,10));
     const token=await getToken();
     const signal=AbortSignal.timeout(45000);
@@ -191,30 +223,48 @@ async function run(db:Firestore,getToken:()=>Promise<string>,now:Date,request:ty
     let stop=false;
     let quota=false;
     // At most one week of work per authenticated request.
-    let budget=ids.length+6;
+    let budget=queue.some(job=>job.retry)?6:ids.length+6;
     while(queue.length && budget>0 && !stop && !signal.aborted) {
       const batch=queue.splice(0,queue[0].id==="heart-rate"?1:Math.min(3,budget));
       budget-=batch.length;
       await Promise.all(batch.map(async task=>{
-        const {id,start,through}=task;
-        try {
-          const days=await loadSeries(id,token,start,through,signal,request);
-          for(const [date,points] of days){
-            if(signal.aborted)throw Error("Timeout");
-            const result=await storeDay(db,{date,metric:id,points,startedAt:now,complete:true},{start,through});
-            if(result==="stored")report.updated++;
-            else if(result==="unchanged")report.unchanged++;
-            else throw Error("Not committed");
-            withData.add(id);
+        const {id}=task;
+        const retry=task.retry;
+        const dates=retry ?? [task.start];
+        const pending:string[]=[];
+        let reason="";
+        for(const start of dates){
+          const through=retry ? start : task.through;
+          if(stop || signal.aborted){
+            pending.push(start);
+            failures.add(id);
+            continue;
           }
-        } catch(error) {
-          const code=error instanceof Error?error.message:"";
-          if(code==="429" || code==="401" || signal.aborted) {
-            stop=true;
-            quota ||= code==="429";
-            if(history)queue.unshift(task);
-          } else if(history)plan.skipped.push(task);
-          failures.add(id);
+          try {
+            const days=await loadSeries(id,token,start,through,signal,request);
+            for(const [date,points] of days){
+              if(signal.aborted)throw Error("Timeout");
+              const result=await storeDay(db,{date,metric:id,points,startedAt:now,complete:true},{start,through});
+              if(result==="stored")report.updated++;
+              else if(result==="unchanged")report.unchanged++;
+              else throw Error("Not committed");
+              withData.add(id);
+            }
+          } catch(error) {
+            const code=error instanceof Error?error.message:"";
+            if(code==="429" || code==="401" || signal.aborted){
+              stop=true;
+              quota ||= code==="429";
+            }
+            pending.push(start);
+            reason=fault(code);
+            failures.add(id);
+          }
+        }
+        if(history && pending.length){
+          const failed={...task,reason,...(retry?{retry:pending}:{})};
+          if(stop || signal.aborted)queue.unshift(failed);
+          else plan.skipped.push(failed);
         }
       }));
     }
