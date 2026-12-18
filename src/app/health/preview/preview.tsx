@@ -87,7 +87,7 @@ function Sleep({days}:{days:number}){
   const colors=["#ee946f","#b99df4","#9382e2","#584bb8"];
   const amounts=[wake,rem,light,deep];
   const blocks=[[2,20],[3,Math.floor(deep*.6)],[2,46],[1,22],[0,8],[2,38],[3,deep-Math.floor(deep*.6)],[2,24],[1,18],[0,wake-12],[2,light-153],[1,rem-40],[2,25],[0,4]];
-  const stamp=(m:number)=>String(Math.floor((m+1440)/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+  const stamp=(m:number)=>String(Math.floor((m+1440)/60)%24).padStart(2,"0")+":"+String((m+1440)%60).padStart(2,"0");
   const end=420+day%7*9,start=end-wake-asleep;
   return <section>
     <div className={s.section}><div><h2>Sueño y recuperación</h2><p className={s.summary}>Noche que terminó el {date(day)}</p></div>
