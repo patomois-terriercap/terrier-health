@@ -42,7 +42,7 @@ const kinds = {
   "weight": "sample",
 } as const;
 
-type Metric = keyof typeof kinds;
+export type Metric = keyof typeof kinds;
 // https://developers.google.com/health/reference/rest/v4beta/users.dataTypes.dataPoints
 const beta = new Set<Metric>([
   "heart-rate-notification", "running-vertical-oscillation", "skin-temperature-sensors",
@@ -83,10 +83,20 @@ function windowDates(now: Date, timeZone: string, days = 14) {
   return { start: start.toISOString().slice(0, 10), endExclusive: end };
 }
 
+// A single inclusive calendar range for the initial import, including today.
+// Days without observations are never synthesized. This is not a retention policy.
+export function initialHistory(now = new Date()) {
+  const today = windowDates(now, "America/Santiago").endExclusive;
+  const [year, month, day] = today.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month - 6, 0)).getUTCDate();
+  const start = new Date(Date.UTC(year, month - 7, Math.min(day, lastDay)));
+  return { start: start.toISOString().slice(0, 10), through: today };
+}
+
 export async function checkCoverage(token: string, now = new Date(), request = fetch) {
   const local = windowDates(now, "America/Santiago");
   const utc = windowDates(now, "UTC");
-  const weight = windowDates(now, "America/Santiago", 365);
+  const weight = { start: initialHistory(now).start, endExclusive: local.endExclusive };
   const sleepFields = new Set<string>();
   const deadline = AbortSignal.timeout(25000);
   let stop = false;
