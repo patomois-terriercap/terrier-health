@@ -107,3 +107,36 @@ test("history resumes across dates, keeps pulse samples and zeroes, retries only
   assert.equal(rows.find(r=>r.id==="heart-rate").last,"2026-12-17");
   assert.equal((await readDay(db,"heart-rate","2026-12-17")).length,2);
 });
+
+test("legacy retry isolates one bad date and respects the observation offset", {skip:!local},async t=>{
+  const hooks=registerHooks({resolve(name,context,next){
+    return next(["./dates","./health-coverage","./health-history"].includes(name)?name+".ts":name,context);
+  }});
+  const {syncHistory}=await import("../src/lib/health-sync.ts");
+  hooks.deregister();
+  const db=new Firestore({projectId:"demo-fix-"+randomUUID().slice(0,8)});
+  t.after(()=>db.terminate());
+  const now=new Date("2026-12-18T01:30:00Z");
+  const id="respiratory-rate-sleep-summary";
+  const window={start:"2026-12-11",through:"2026-12-17"};
+  await db.collection("health_sync").doc("manual").set({plan:{window,utcThrough:window.through,
+    remaining:[],total:832,updated:3872,unchanged:0,completed:null,skipped:[{id,...window}]}});
+  const calls=[];
+  const run=()=>syncHistory(db,async()=>"token",now,async url=>{
+    const date=url.searchParams.get("filter").split('"')[1];
+    calls.push(date);
+    if(date==="2026-12-14" && calls.length<8)return new Response("private",{status:503});
+    return Response.json({dataPoints:[{respiratoryRateSleepSummary:{
+      sampleTime:{physicalTime:date+"T01:00:00Z",utcOffset:"3600s"}}}]});
+  });
+  const partial=await run();
+  assert.equal(partial.done,831);
+  assert.equal(partial.updated,3878);
+  assert.deepEqual(partial.issues[0].dates,["2026-12-14"]);
+  assert.equal(partial.issues[0].reason,"Google HTTP 503");
+  const final=await run();
+  assert.equal(final.done,832);
+  assert.equal(calls.length,8);
+  assert.equal(calls.at(-1),"2026-12-14");
+  assert.ok(final.completed);
+});
