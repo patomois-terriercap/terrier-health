@@ -68,6 +68,12 @@ export default function HistoryPanel({revision,initial,weekBusy,running,setRunni
       <progress aria-label="Importación histórica" value={progress.done} max={progress.total} className="mt-2 block h-2 w-full accent-emerald-600"/>
       <p className="mt-3 text-sm">Registros diarios actualizados · {progress.updated}</p>
       {!!progress.failed.length && <p className="mt-2 text-sm text-secondary">Por reintentar · {progress.failed.join(", ")}</p>}
+      {!!progress.issues?.length && <details className="mt-3 text-sm">
+        <summary className="cursor-pointer">Detalle de pendientes ({progress.issues.length})</summary>
+        <ul className="mt-2 space-y-2">{progress.issues.map(t=>
+          <li key={t.label+t.start}>{t.label} · {t.dates.length ? t.dates.map(short).join(", ") : short(t.start)+" – "+short(t.through)} · {t.reason}</li>
+        )}</ul>
+      </details>}
     </>}
     <div className="mt-5 flex flex-wrap gap-3">
       {!progress?.completed && <button disabled={weekBusy||loading} className="w-full cursor-pointer rounded-full bg-ink px-5 py-3 text-sm font-semibold text-ink-contrast disabled:opacity-50 sm:w-auto"
