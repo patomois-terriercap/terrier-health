@@ -37,7 +37,7 @@ function duration(n:number) {
   return n<60 ? n+" min" : Math.floor(n/60)+" h "+n%60+" min";
 }
 const clock=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-export function sleepLine(values:Row[],detail:boolean){
+export function sleepGroups(values:Row[]){
   const sessions=values.flatMap(v=>{
     const summary=row(v.summary), interval=row(v.interval), meta=row(v.metadata);
     const asleep=number(summary.minutesAsleep);
@@ -56,8 +56,7 @@ export function sleepLine(values:Row[],detail:boolean){
   }
   if(!unique.length){
     const fallback=sessions.find(s=>s.main)||sessions.find(s=>!s.nap);
-    if(!fallback)return "";
-    unique.push(fallback);
+    if(fallback)unique.push(fallback);
   }
   unique.sort((a,b)=>a.start-b.start);
   const main=unique.find(s=>s.main)??unique.filter(s=>!s.nap).sort((a,b)=>b.asleep-a.asleep)[0];
@@ -68,6 +67,10 @@ export function sleepLine(values:Row[],detail:boolean){
     return gap<=4*3600000 && Number(clock.format(Math.max(s.end,main.end)).slice(0,2))<12;
   });
   const naps=unique.filter(s=>!night.includes(s));
+  return {night,naps,unique};
+}
+export function sleepLine(values:Row[],detail:boolean){
+  const {night,naps,unique}=sleepGroups(values);
   const total=(list:typeof unique)=>list.reduce((n,s)=>n+s.asleep,0);
   const parts:string[]=[];
   if(night.length){

@@ -1,0 +1,119 @@
+import {randomUUID} from "node:crypto";
+import {getPortalSession} from "@/lib/portal-session";
+import {getDatabase} from "@/lib/firestore";
+import {authorized} from "@/lib/chazz-health";
+import {addDays} from "@/lib/dates";
+import {preferences,score,slots,workout,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
+const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
+class Invalid extends Error {}
+function check(ok:unknown):asserts ok{if(!ok)throw new Invalid();}
+function valid(v:unknown,min:number,max:number){return typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;}
+const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
+const date=/^\d{4}-\d{2}-\d{2}$/;
+const uuid=/^[0-9a-f-]{36}$/;
+export async function POST(req:Request){
+ try{
+  const auth=req.headers.get("authorization");
+  const bot=auth!==null;
+  if(bot){
+    if(!/^Bearer [0-9a-f]{64}$/.test(auth)||!await authorized(getDatabase(),auth.slice(7)))return reply({},401);
+  }else{
+    if(req.headers.get("origin")!=="https://salud.terriercapital.cl"||req.headers.get("sec-fetch-site")!=="same-origin")return reply({},403);
+    if(!(await getPortalSession()).loggedIn)return reply({},401);
+  }
+  const db=getDatabase(),today=todayCL(),tomorrow=addDays(today,1);
+  const days=db.collection("wellness_days"),prefs=db.doc("wellness_config/alerts");
+  const settings=async():Promise<Prefs>=>({...preferences,...(await prefs.get()).data()});
+  const exams=db.collection("wellness_exams");
+  if(!bot&&req.headers.get("content-type")==="application/pdf"){
+    check(Number(req.headers.get("content-length"))<=3800000);
+    const bytes=Buffer.from(await req.arrayBuffer());
+    check(bytes.length<=3800000&&bytes.subarray(0,5).toString()==="%PDF-");
+    const name=decodeURIComponent(req.headers.get("x-name")??"").slice(0,120);
+    check(name&&date.test(req.headers.get("x-date")??""));
+    const ref=exams.doc(randomUUID()),batch=db.batch(),parts=Math.ceil(bytes.length/700000);
+    batch.set(ref,{name,date:req.headers.get("x-date"),parts});
+    for(let i=0;i<parts;i++)batch.set(ref.collection("parts").doc(String(i)),{bytes:bytes.subarray(i*700000,(i+1)*700000)});
+    await batch.commit();return reply({ok:true});
+  }
+  check(req.headers.get("content-type")==="application/json");
+  const raw=await req.text();check(raw.length<8000);
+  const b=JSON.parse(raw),op=b.op;
+  if(bot&&!["config","brief","meal","water","plan","status","check"].includes(op))return reply({},403);
+  if(op==="config")return reply({prefs:await settings(),plan:(await days.doc(today).get()).data()?.plan});
+  if(op==="settings"){
+    const p=b.p;
+    for(const k of Object.keys(preferences) as (keyof Prefs)[])check(typeof p[k]===typeof preferences[k]);
+    check(Object.keys(p).length===Object.keys(preferences).length&&clock.test(p.breakfast)&&clock.test(p.lunch)&&[15,30,45,60].includes(p.lead)&&valid(p.water,250,6000)&&valid(p.sleep,240,720)&&valid(p.steps,500,50000));
+    await prefs.set(p);return reply({ok:true});
+  }
+  if(op==="exams")return reply({files:(await exams.orderBy("date","desc").get()).docs.map(d=>({id:d.id,...d.data()}))});
+  if(op==="download"||op==="remove"){
+    check(uuid.test(b.id));const ref=exams.doc(b.id);
+    const parts=(await ref.collection("parts").get()).docs;
+    if(op==="remove"){
+      const batch=db.batch();parts.forEach(d=>batch.delete(d.ref));batch.delete(ref);await batch.commit();return reply({ok:true});
+    }
+    check(parts.length);
+    return new Response(Buffer.concat(parts.map(d=>d.get("bytes"))),{headers:{"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=examen.pdf","X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"}});
+  }
+  if(op==="pulse"){
+    check(date.test(b.date));return reply({pulse:await pulseSeries(db,b.date,b.start,b.end)});
+  }
+  if(op==="tracker"){
+    check([1,7,30,60,90,180].includes(b.n));return reply(await tracker(db,b.n,today));
+  }
+  if(op==="brief"||op==="home"){
+    const [data,p,next]=await Promise.all([tracker(db,29,today,true),settings(),days.doc(tomorrow).get()]);
+    const report=score(data.days,p),day=data.days.at(-1);
+    const last=[...data.days].reverse().find(d=>d.kg)?.date;
+    const result={today,day,report,prefs:p,last,next:next.data()?.plan,trained:data.sessions.some(s=>s.date===today)};
+    if(bot)return reply({...result,day:{steps:day?.steps,sleep:day?.sleep,water:day?.water,slots:day?.meals?.map(m=>m.slot),status:day?.plan?.status}});
+    return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p).total}))});
+  }
+  if(op==="gym"){
+    const plans=(await days.where("gymDate","<=",tomorrow).orderBy("gymDate","desc").limit(60).get()).docs.map(d=>({date:d.id,plan:d.get("plan")}));
+    return reply({plans,today,tomorrow});
+  }
+  if(op==="check"){
+    const [d,next,activity]=await Promise.all([days.doc(today).get(),days.doc(tomorrow).get(),db.doc("health_history/exercise/days/"+today).get()]);
+    return reply({slots:(d.data() as Journal)?.meals?.map(m=>m.slot)??[],plan:d.data()?.plan,next:next.data()?.plan,trained:activity.exists});
+  }
+  const key=b.tomorrow===true?tomorrow:today;
+  check(key===today||["plan","status"].includes(op));
+  const ref=days.doc(key);
+  const last=op==="plan"?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p.status==="done"):undefined;
+  const result=await db.runTransaction(async tx=>{
+    const d=(await tx.get(ref)).data() as Journal|undefined;
+    const changes:Partial<Journal>&{bodyDate?:string,gymDate?:string}={date:key};
+    if(op==="meal"){
+      check(slots.includes(b.slot)&&typeof b.text==="string"&&b.text.trim()&&b.text.length<=500);
+      const meals=(d?.meals??[]).filter(m=>m.id!==b.id);check(meals.length<40);
+      changes.meals=[...meals,{id:bot&&/^tg-\d+$/.test(b.id)?b.id:randomUUID(),slot:b.slot,text:b.text.trim(),estimated:b.estimated===true}];
+    }else if(op==="deleteMeal")changes.meals=(d?.meals??[]).filter(m=>m.id!==b.id);
+    else if(op==="water"){check(valid(b.ml,-1000,2000));changes.water=Math.max(0,(d?.water??0)+b.ml);}
+    else if(op==="rating"){check(["mood","food"].includes(b.key)&&Number.isInteger(b.value)&&valid(b.value,1,5));Object.assign(changes,{[b.key]:b.value});}
+    else if(op==="body"){
+      for(const k of ["kg","muscle","fat"] as const)if(b[k]!=null){check(valid(b[k],0.1,k==="fat"?100:400));changes[k]=b[k];}
+      check(Object.keys(changes).length>1);changes.bodyDate=key;
+    }else if(op==="plan"){
+      check(/^([0-9]|0[0-9]|1[01]):[0-5]\d$/.test(b.time)&&[30,40,50,60].includes(b.minutes));
+      check(!Object.keys(d?.plan?.sets??{}).length);
+      changes.plan=workout(b.time.padStart(5,"0"),b.minutes,last);changes.gymDate=key;
+    }else if(op==="status"){
+      check(["done","missed","rest","planned"].includes(b.status));
+      check(d?.plan||b.status==="rest");
+      changes.plan={...(d?.plan??workout("08:00",60)),status:b.status};changes.gymDate=key;
+    }else if(op==="set"){
+      const plan=d?.plan;check(plan&&plan.status==="planned"&&plan.list.includes(b.name)&&[0,1,2].includes(b.index));
+      const id=b.name+"-"+b.index;
+      if(b.undo)delete plan.sets[id];
+      else{check(valid(b.kg,0,500)&&Number.isInteger(b.reps)&&valid(b.reps,1,200));plan.sets[id]={kg:b.kg,reps:b.reps};}
+      changes.plan=plan;
+    }else throw new Invalid();
+    tx.set(ref,{...d,...changes});return changes;
+  });
+  return reply(result);
+ }catch(e){return reply({},e instanceof Invalid||e instanceof SyntaxError?400:503);}
+}
