@@ -8,7 +8,7 @@ export type NavAppearance = { brand: { name: string; emphasis: string; subtitle:
 export type NavCatalog = { version: 1; groups: NavGroup[]; appearance?: NavAppearance };
 export const DEFAULT_APPEARANCE: NavAppearance = {
   brand:{name:"Terrier",emphasis:"Capital",subtitle:"CORTEX"},
-  icons:{},
+  icons:{pulse:"M2 12h5l3-9 4 18 3-9h5"},
 };
 
 export const HOSTS: Record<NavHost,string> = {
@@ -19,6 +19,7 @@ export const NAV_STYLE_URL=HOSTS.portal+"/navigation/v1.css";
 export const LOCAL_CATALOG: NavCatalog = {version:1,appearance:DEFAULT_APPEARANCE,groups:[
   {id:"personal",label:"GESTIÓN PERSONAL",items:[
     {id:"health",label:"Salud",host:"health",path:"/",icon:"heart"},
+    {id:"cortex-health",label:"Health",host:"health",path:"/health",icon:"pulse"},
     {id:"investments",label:"Inversiones",host:"investments",path:"/home",icon:"chart",children:[
       {id:"investment-home",label:"Home",host:"investments",path:"/home"},
       {id:"investment-accounts",label:"Cuentas",host:"investments",path:"/cuentas"},

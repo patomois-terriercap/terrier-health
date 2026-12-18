@@ -102,7 +102,7 @@ export default function NavigationShell({area,currentPath="/",LocalLink,logoutRe
     }catch(cause){setError(cause instanceof Error?cause.message:"No se pudo cerrar la sesión.");setBusy(false);}
   }
   function renderLink(l:NavLink,icon?:string,child=false){
-    const active=isActive(l,host,currentPath)||(l.id==="health"&&area==="health")||(l.id==="todos"&&area==="todos");
+    const active=isActive(l,host,currentPath)||(l.id==="todos"&&area==="todos");
     const props:LinkProps={href:l.host===host?l.path:HOSTS[l.host]+l.path,className:[styles.item,child?styles.child:"",active?styles.active:""].join(" "),onClick:()=>setOpen(false),"aria-current":active?"page":undefined,
       children:<>{icon&&<Icon name={icon} className={styles.icon} path={Object.hasOwn(appearance.icons,icon)?appearance.icons[icon]:undefined}/>}<span>{l.label}</span></>};
     return l.host===host?<LocalLink key={l.id} {...props}/>:<a key={l.id} {...props}/>;
