@@ -25,3 +25,55 @@ test("split sleep and exercise units",()=>{
  project(d,"exercise",[{...block("12:00","13:00",0),activeDuration:"3000s",metricsSummary:{distanceMillimeters:1200000,caloriesKcal:200}}],s);
  assert.equal(s[0].km,1.2);assert.equal(s[0].mins,50);
 });
+import {expandPlan,priorSet,bodyweight,setCount} from "../src/lib/coach.ts";
+test("extend an existing workout without losing sets",()=>{
+ const plan=workout("09:00",40),name="Remo sentado";
+ plan.sets[name+"-0"]={kg:30,reps:8};
+ assert.equal(setCount(plan,name),3);
+ assert(expandPlan(plan,"addSet",name));
+ assert.equal(setCount(plan,name),4);
+ assert(expandPlan(plan,"addExercise","Curl de bíceps"));
+ assert(!expandPlan(plan,"addExercise","Curl de bíceps"));
+ assert(!expandPlan(plan,"addExercise","unknown"));
+ assert.equal(plan.sets[name+"-0"].kg,30);
+ plan.status="done";
+ assert(!expandPlan(plan,"addSet",name));
+});
+test("weight defaults follow actual sets, skipping empty days and missing loads",()=>{
+ const plan=workout("09:00",40),name="Press de pecho";
+ plan.sets[name+"-0"]={kg:30,reps:8};
+ plan.sets[name+"-1"]={kg:32.5,reps:6};
+ const history=[workout("09:00",40),plan];
+ assert.deepEqual(priorSet(history,name,0),{kg:30,reps:8});
+ assert.deepEqual(priorSet(history,name,3),{kg:32.5,reps:6});
+ history[0].sets[name+"-0"]={reps:12};
+ assert.deepEqual(priorSet(history,name,0),{kg:30,reps:12});
+ assert(bodyweight("Sentadilla al banco"));
+ assert(!bodyweight(name));
+ plan.sets["Puente de glúteos-0"]={kg:0,reps:9};
+ assert.deepEqual(priorSet(history,"Puente de glúteos",0),{kg:undefined,reps:9});
+});
+import {legPress,exerciseLabel} from "../src/lib/coach.ts";
+test("Leg press is independent of leg extension and existing workout keys",()=>{
+ const p=workout("09:00",40);
+ p.sets["Remo sentado-0"]={kg:20,reps:10};
+ assert(expandPlan(p,"addExercise",legPress));
+ assert(!expandPlan(p,"addExercise",legPress));
+ assert.equal(exerciseLabel(legPress),"LEG PRESS · Prensa de piernas");
+ assert.equal(setCount(p,legPress),3);
+ assert(!bodyweight(legPress));
+ for(let i=0;i<3;i++)p.sets[legPress+"-"+i]={kg:60,reps:12};
+ assert.deepEqual(priorSet([p],legPress,2),{kg:60,reps:12});
+ assert.equal(priorSet([p],"Extensión de piernas",0).kg,undefined);
+ assert.equal(priorSet([p],"Remo sentado",0).kg,20);
+});
+test("Technogym labels keep the original workout history keys",()=>{
+ const p=workout("09:00",40);
+ for(const [name,label] of [["Remo sentado","LOW ROW"],["Press de pecho","CHEST PRESS"],["Extensión de piernas","LEG EXTENSION"]]){
+   if(!p.list.includes(name))assert(expandPlan(p,"addExercise",name));
+   p.sets[name+"-0"]={kg:25,reps:10};
+   assert.equal(exerciseLabel(name),label+" · "+name);
+   assert(!expandPlan(p,"addExercise",name));
+   assert.deepEqual(priorSet([p],name,0),{kg:25,reps:10});
+ }
+});

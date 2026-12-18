@@ -5,25 +5,69 @@ export const preferences = {
 export type Prefs=typeof preferences;
 export const slots=["Desayuno","Almuerzo","Cena","Colación"];
 export type Meal={id:string,slot:string,text:string,estimated:boolean};
-export type SetLog={kg:number,reps:number};
-export type Plan={time:string,minutes:number,list:string[],status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
+export type SetLog={kg?:number,reps:number};
+export type Plan={time:string,minutes:number,list:string[],counts?:Record<string,number>,status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
 export type Journal={date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
+export const legPress="Prensa de piernas";
+const machines=new Map([
+ [legPress,"LEG PRESS"],
+ ["Remo sentado","LOW ROW"],
+ ["Press de pecho","CHEST PRESS"],
+ ["Jalón al pecho","LAT PULLDOWN"],
+ ["Extensión de piernas","LEG EXTENSION"],
+ ["Apertura inversa","REVERSE FLY"]
+]);
+// Localized keys remain stable for previously recorded sets.
+export function exerciseLabel(name:string){
+ const machine=machines.get(name);
+ return machine?machine+" · "+name:name;
+}
 export const movements=[
  ["Sentadilla al banco","Piernas","Baja hacia el banco y vuelve a subir con control."],
- ["Remo sentado","Espalda","Acerca el agarre al torso sin inclinarte hacia atrás."],
- ["Press de pecho","Pecho","Empuja al frente y regresa lentamente."],
+ ["Remo sentado","Espalda · Technogym","Con el pecho apoyado, acerca las empuñaduras al torso y vuelve con control."],
+ ["Press de pecho","Pecho · Technogym","Empuja al frente y regresa lentamente."],
  ["Puente de glúteos","Cadera","Eleva la cadera con los pies apoyados."],
  ["Jalón al pecho","Espalda","Baja la barra hacia el pecho con control."],
  ["Elevación de talones","Pantorrillas","Eleva los talones y vuelve al suelo."],
- ["Extensión de piernas","Piernas","Extiende las rodillas sin impulso."],
+ ["Extensión de piernas","Piernas · Technogym","Extiende las rodillas sin impulso."],
  ["Curl de bíceps","Brazos","Flexiona los codos manteniéndolos junto al torso."],
  ["Flexión en pared","Pecho","Acerca el pecho a la pared y empuja."],
  ["Bisagra de cadera","Cadera","Lleva la cadera atrás con el tronco estable."],
  ["Apertura inversa","Espalda","Abre los brazos sin elevar los hombros."],
- ["Abducción de cadera","Piernas","Con apoyo, separa una pierna lateralmente y vuelve."]
+ ["Abducción de cadera","Piernas","Con apoyo, separa una pierna lateralmente y vuelve."],
+ [legPress,"Piernas · Technogym","Apoya ambos pies en la plataforma y empuja con la espalda apoyada. Vuelve con control."]
 ];
+const unloaded = new Set(["Sentadilla al banco","Puente de glúteos","Elevación de talones","Flexión en pared","Bisagra de cadera","Abducción de cadera"]);
+export const bodyweight=(name:string)=>unloaded.has(name);
+export const setCount=(plan:Plan,name:string)=>plan.counts?.[name]??3;
+
+export function expandPlan(plan:Plan,op:"addSet"|"addExercise",name:string){
+  if(plan.status!=="planned"||!movements.some(m=>m[0]===name))return false;
+  if(op==="addExercise"){
+    if(plan.list.includes(name))return false;
+    plan.list.push(name);
+  }else{
+    if(!plan.list.includes(name))return false;
+    plan.counts={...plan.counts,[name]:setCount(plan,name)+1};
+  }
+  return true;
+}
+
+// History arrives newest first. Ignore days where this exercise was skipped.
+export function priorSet(plans:Plan[],name:string,index:number){
+  let reps:number|undefined,kg:number|undefined;
+  for(const plan of plans){
+    if(!plan.list.includes(name))continue;
+    const rows=Array.from({length:setCount(plan,name)},(_,i)=>plan.sets[name+"-"+i]);
+    const same=rows[index];
+    reps??=same?.reps??rows.findLast(row=>row)?.reps;
+    if(!bodyweight(name))kg??=same?.kg??rows.findLast(row=>row?.kg!=null)?.kg;
+    if(reps!=null&&(bodyweight(name)||kg!=null))break;
+  }
+  return {kg,reps};
+}
 export function workout(time:string,minutes:number,last?:Plan):Plan{
   const rotation=last?.list[0]===movements[0][0]?6:0;
   return {time,minutes,status:"planned",sets:{},list:movements.slice(rotation,rotation+minutes/10).map(x=>x[0])};
