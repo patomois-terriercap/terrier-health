@@ -67,3 +67,13 @@ test("Leg press is independent of leg extension and existing workout keys",()=>{
  assert.equal(priorSet([p],"Extensión de piernas",0).kg,undefined);
  assert.equal(priorSet([p],"Remo sentado",0).kg,20);
 });
+test("Technogym labels keep the original workout history keys",()=>{
+ const p=workout("09:00",40);
+ for(const [name,label] of [["Remo sentado","LOW ROW"],["Press de pecho","CHEST PRESS"],["Extensión de piernas","LEG EXTENSION"]]){
+   if(!p.list.includes(name))assert(expandPlan(p,"addExercise",name));
+   p.sets[name+"-0"]={kg:25,reps:10};
+   assert.equal(exerciseLabel(name),label+" · "+name);
+   assert(!expandPlan(p,"addExercise",name));
+   assert.deepEqual(priorSet([p],name,0),{kg:25,reps:10});
+ }
+});

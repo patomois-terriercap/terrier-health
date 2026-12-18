@@ -158,10 +158,11 @@ function Gym({d,save}:{d:Data}&Action){
  {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" max="11:59" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
  {plan?.status==="planned"&&<><p>5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias.</p>
  {plan.list.map(name=>{
+ const image=name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
  const i=movements.findIndex(m=>m[0]===name),unloaded=bodyweight(name);
  return <article key={String(tomorrow)+name}>
  <header className={s.movement}><div><small>{movements[i][1]}{unloaded?" · Peso corporal":""}</small><h3>{exerciseLabel(name)}</h3></div>
- <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={name===legPress?{backgroundImage:"url(/gym-leg-press.webp)",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
+ <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
  <p>{movements[i][2]}</p>
  {tomorrow?<p>{setCount(plan,name)} series</p>:Array.from({length:setCount(plan,name)},(_,index)=>{
  const id=name+"-"+index,entry=plan.sets[id],before=priorSet(previous,name,index);

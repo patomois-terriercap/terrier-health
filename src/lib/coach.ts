@@ -13,7 +13,7 @@ export type Session={date:string,name:string,start:string,end:string,mins?:numbe
 export const legPress="Prensa de piernas";
 const machines=new Map([
  [legPress,"LEG PRESS"],
- ["Remo sentado","SEATED ROW"],
+ ["Remo sentado","LOW ROW"],
  ["Press de pecho","CHEST PRESS"],
  ["Jalón al pecho","LAT PULLDOWN"],
  ["Extensión de piernas","LEG EXTENSION"],
@@ -26,12 +26,12 @@ export function exerciseLabel(name:string){
 }
 export const movements=[
  ["Sentadilla al banco","Piernas","Baja hacia el banco y vuelve a subir con control."],
- ["Remo sentado","Espalda","Acerca el agarre al torso sin inclinarte hacia atrás."],
- ["Press de pecho","Pecho","Empuja al frente y regresa lentamente."],
+ ["Remo sentado","Espalda · Technogym","Con el pecho apoyado, acerca las empuñaduras al torso y vuelve con control."],
+ ["Press de pecho","Pecho · Technogym","Empuja al frente y regresa lentamente."],
  ["Puente de glúteos","Cadera","Eleva la cadera con los pies apoyados."],
  ["Jalón al pecho","Espalda","Baja la barra hacia el pecho con control."],
  ["Elevación de talones","Pantorrillas","Eleva los talones y vuelve al suelo."],
- ["Extensión de piernas","Piernas","Extiende las rodillas sin impulso."],
+ ["Extensión de piernas","Piernas · Technogym","Extiende las rodillas sin impulso."],
  ["Curl de bíceps","Brazos","Flexiona los codos manteniéndolos junto al torso."],
  ["Flexión en pared","Pecho","Acerca el pecho a la pared y empuja."],
  ["Bisagra de cadera","Cadera","Lleva la cadera atrás con el tronco estable."],
