@@ -87,3 +87,16 @@ test("rope pushdown can be added to an active session without changing logged se
  assert.equal(exerciseLabel(ropePushdown),"TRICEPS ROPE PUSHDOWN · Extensión de tríceps en polea alta con cuerda");
  assert.deepEqual(p.sets,{"Remo sentado-0":{kg:30,reps:10}});
 });
+import {averageSpeed,validRun} from "../src/lib/coach.ts";
+test("treadmill calculates km/h from elapsed minutes independently of incline",()=>{
+ const run={id:"test",minutes:15,km:2.5,incline:0};
+ assert.equal(averageSpeed(15,2.5),10);
+ assert.equal(averageSpeed(7.5,1),8);
+ assert(validRun(run));
+ assert(validRun({...run,incline:4.5}));
+ for(const change of [{minutes:0},{km:-1},{incline:Infinity},{km:"2"},{minutes:null}])assert(!validRun({...run,...change}));
+ assert.equal(averageSpeed(0,1),null);
+});
+test("PULLDOWN keeps the existing exercise identity",()=>{
+ assert.equal(exerciseLabel("Jalón al pecho"),"PULLDOWN · Jalón al pecho");
+});

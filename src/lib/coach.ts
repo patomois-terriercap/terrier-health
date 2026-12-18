@@ -7,7 +7,16 @@ export const slots=["Desayuno","Almuerzo","Cena","Colación"];
 export type Meal={id:string,slot:string,text:string,estimated:boolean};
 export type SetLog={kg?:number,reps:number};
 export type Plan={time:string,minutes:number,list:string[],counts?:Record<string,number>,status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
-export type Journal={date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
+export type Run={id:string,minutes:number,km:number,incline:number};
+export function averageSpeed(minutes:number,km:number){
+ const speed=km*60/minutes;
+ return minutes>0&&km>0&&Number.isFinite(speed)&&speed>0?speed:null;
+}
+export function validRun(run:Run){
+ return [run.minutes,run.km,run.incline].every(Number.isFinite)
+   &&averageSpeed(run.minutes,run.km)!==null&&run.minutes<=1440&&run.incline>=-100&&run.incline<=100;
+}
+export type Journal={runs?:Run[],date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
 export const legPress="Prensa de piernas";
@@ -17,7 +26,7 @@ const machines=new Map([
  [ropePushdown,"TRICEPS ROPE PUSHDOWN"],
  ["Remo sentado","LOW ROW"],
  ["Press de pecho","CHEST PRESS"],
- ["Jalón al pecho","LAT PULLDOWN"],
+ ["Jalón al pecho","PULLDOWN"],
  ["Extensión de piernas","LEG EXTENSION"],
  ["Apertura inversa","REVERSE FLY"]
 ]);
@@ -31,7 +40,7 @@ export const movements=[
  ["Remo sentado","Espalda · Technogym","Con el pecho apoyado, acerca las empuñaduras al torso y vuelve con control."],
  ["Press de pecho","Pecho · Technogym","Empuja al frente y regresa lentamente."],
  ["Puente de glúteos","Cadera","Eleva la cadera con los pies apoyados."],
- ["Jalón al pecho","Espalda","Baja la barra hacia el pecho con control."],
+ ["Jalón al pecho","Espalda · Technogym","Baja las empuñaduras hacia los hombros y vuelve con control."],
  ["Elevación de talones","Pantorrillas","Eleva los talones y vuelve al suelo."],
  ["Extensión de piernas","Piernas · Technogym","Extiende las rodillas sin impulso."],
  ["Curl de bíceps","Brazos","Flexiona los codos manteniéndolos junto al torso."],
