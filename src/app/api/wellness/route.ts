@@ -3,7 +3,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -43,9 +43,9 @@ export async function POST(req:Request){
   if(bot&&!["config","brief","meal","water","plan","status","check"].includes(op))return reply({},403);
   if(op==="config")return reply({prefs:await settings(),plan:(await days.doc(today).get()).data()?.plan});
   if(op==="settings"){
-    const p=b.p;
+    const p={kcalGoal:0,proteinGoal:0,...b.p};
     for(const k of Object.keys(preferences) as (keyof Prefs)[])check(typeof p[k]===typeof preferences[k]);
-    check(Object.keys(p).length===Object.keys(preferences).length&&clock.test(p.breakfast)&&clock.test(p.lunch)&&[15,30,45,60].includes(p.lead)&&valid(p.water,250,6000)&&valid(p.sleep,240,720)&&valid(p.steps,500,50000));
+    check(Object.keys(p).length===Object.keys(preferences).length&&clock.test(p.breakfast)&&clock.test(p.lunch)&&[15,30,45,60].includes(p.lead)&&valid(p.kcalGoal,0,20000)&&valid(p.proteinGoal,0,2000)&&valid(p.water,250,6000)&&valid(p.sleep,240,720)&&valid(p.steps,500,50000));
     await prefs.set(p);return reply({ok:true});
   }
   if(op==="exams")return reply({files:(await exams.orderBy("date","desc").get()).docs.map(d=>({id:d.id,...d.data()}))});
@@ -85,13 +85,33 @@ export async function POST(req:Request){
   check(key===today||["plan","status","addExercise","addSet"].includes(op));
   const ref=days.doc(key);
   const last=op==="plan"?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p?.status==="done"):undefined;
+  const goals=op==="meal"&&bot?await settings():undefined;
   const result=await db.runTransaction(async tx=>{
     const d=(await tx.get(ref)).data() as Journal|undefined;
     const changes:Partial<Journal>&{bodyDate?:string,gymDate?:string}={date:key};
     if(op==="meal"){
       check(slots.includes(b.slot)&&typeof b.text==="string"&&b.text.trim()&&b.text.length<=500);
-      const meals=(d?.meals??[]).filter(m=>m.id!==b.id);check(meals.length<40);
-      changes.meals=[...meals,{id:bot&&/^tg-\d+$/.test(b.id)?b.id:randomUUID(),slot:b.slot,text:b.text.trim(),estimated:b.estimated===true}];
+      const old=d?.meals?.find(m=>m.id===b.id);
+      const telegram=bot&&typeof b.id==="string"&&/^tg-[0-9]+$/.test(b.id);
+      check(!bot||telegram);
+      check(bot||!b.id||old);
+      check(!b.date||b.date===today);
+      const nutrition:Nutrition={};
+      if(b.nutrition!=null){
+        check(typeof b.nutrition==="object"&&!Array.isArray(b.nutrition));
+        for(const k of nutrients)if(b.nutrition[k]!=null){
+          check(valid(b.nutrition[k],0,k==="kcal"?20000:2000));
+          nutrition[k]=b.nutrition[k];
+        }
+      }
+      changes.meals=upsertMeal({...d,date:key},{id:old?.id??(telegram?b.id:randomUUID()),slot:b.slot,
+        text:b.text.trim(),estimated:b.estimated===true,nutrition});
+      check(changes.meals.length<=40);
+      if(goals){
+        tx.set(ref,{...d,...changes});
+        return {...mealSummary(changes.meals,d?.plan),kcalGoal:goals.kcalGoal,proteinGoal:goals.proteinGoal,
+          estimated:changes.meals.some(m=>m.estimated),date:key};
+      }
     }else if(op==="deleteMeal")changes.meals=(d?.meals??[]).filter(m=>m.id!==b.id);
     else if(op==="water"){check(valid(b.ml,-1000,2000));changes.water=Math.max(0,(d?.water??0)+b.ml);}
     else if(op==="rating"){check(["mood","food"].includes(b.key)&&Number.isInteger(b.value)&&valid(b.value,1,5));Object.assign(changes,{[b.key]:b.value});}

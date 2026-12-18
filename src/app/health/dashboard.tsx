@@ -1,7 +1,7 @@
 "use client";
-import {useState,useEffect,useRef,type ReactNode} from "react";
+import {useState,useEffect,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -89,13 +89,44 @@ function Home({d,save}:{d:Data}&Action){
 function Rate({value,name,save}:{value?:number,name:string}&Action){
  return <div className={s.row}>{[1,2,3,4,5].map(v=><button aria-pressed={value===v} key={v} onClick={()=>save({op:"rating",key:name,value:v})}>{v}</button>)}</div>;
 }
+const labels={kcal:"Calorías (kcal)",protein:"Proteína (g)",carbs:"Carbohidratos (g)",fat:"Grasas (g)"};
+function macros(n?:Nutrition){
+ return nutrients.filter(k=>n?.[k]!=null).map(k=>numberCL(n![k]!)+" "+({kcal:"kcal",protein:"g proteína",carbs:"g carbohidratos",fat:"g grasas"})[k]).join(" · ");
+}
 function Food({d,save}:{d:Data}&Action){
- const edit=useRef<string|undefined>(undefined); const [text,set]=useState(""),[slot,choose]=useState(slots[0]);
- return <div className={s.split}><section><h2>Comidas de hoy</h2><p>Envía una foto a Chazz o registra aquí lo que comiste.</p>
- <form onSubmit={async e=>{e.preventDefault();if(await save({op:"meal",slot,text,id:edit.current})){set("");edit.current=undefined;}}}>
+ const [edit,select]=useState<Meal>(),[text,set]=useState(""),[slot,choose]=useState(slots[0]);
+ const [error,fail]=useState("");
+ const meals=d.day.meals??[],summary=mealSummary(meals,d.day.plan);
+ const reset=()=>{select(undefined);set("");choose(slots[0]);fail("");};
+ return <div className={s.split}><section><h2>Comidas de hoy</h2>
+ <p>{macros(summary.totals)||"Envía una foto a Chazz o registra aquí lo que comiste."}</p>
+ {!!meals.length&&<small>Solo valores registrados{meals.some(m=>m.estimated)?" · Incluye estimaciones":""}. Las cifras faltantes quedan en blanco.</small>}
+ {(["kcal","protein"] as const).map(k=>{
+   const goal=k==="kcal"?d.prefs.kcalGoal:d.prefs.proteinGoal;
+   return goal>0?<p key={k}>{labels[k]} · {summary.totals[k]===undefined?"—":numberCL(summary.totals[k])} / {goal}</p>:null;
+ })}
+ <form key={edit?.id??"new"} onSubmit={async e=>{
+  e.preventDefault();
+  const form=e.currentTarget,data=new FormData(form),nutrition:Nutrition={};
+  for(const k of nutrients){
+    const raw=String(data.get(k)??"").trim();
+    if(!raw)continue;
+    const value=Number(raw.replace(",","."));
+    if(!Number.isFinite(value)||value<0||value>(k==="kcal"?20000:2000)){fail("Revisa "+labels[k]);return;}
+    nutrition[k]=value;
+  }
+  if(await save({op:"meal",slot,text,id:edit?.id,date:d.today,nutrition,estimated:data.has("estimated")})){form.reset();reset();}
+ }}>
  <select aria-label="Comida" value={slot} onChange={e=>choose(e.target.value)}>{slots.map(v=><option key={v}>{v}</option>)}</select>
- <textarea required placeholder="¿Qué comiste?" maxLength={500} value={text} onChange={e=>set(e.target.value)}/><button className={s.primary}>Registrar</button></form>
- {d.day.meals?.map(m=><article key={m.id}><header><b>{m.slot}{m.estimated&&" · Estimación"}</b><button onClick={()=>{choose(m.slot);set(m.text);edit.current=m.id;}}>Editar</button></header><p>{m.text}</p><button onClick={()=>save({op:"deleteMeal",id:m.id})}>Eliminar</button></article>)}
+ <textarea required placeholder="¿Qué comiste?" maxLength={500} value={text} onChange={e=>set(e.target.value)}/>
+ <div className={s.runFields}>{nutrients.map(k=><label key={k}>{labels[k]}<input name={k} inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?" placeholder="—" defaultValue={edit?.nutrition?.[k]}/></label>)}</div>
+ <label><input type="checkbox" name="estimated" defaultChecked={edit?.estimated}/> Estimación</label>
+ {error&&<p role="alert">{error}</p>}
+ <div className={s.row}><button className={s.primary}>{edit?"Guardar cambios":"Registrar"}</button>{edit&&<button type="button" onClick={reset}>Cancelar</button>}</div></form>
+ {meals.map(m=><article key={m.id}><header><b>{m.slot}{m.estimated&&" · Estimación"}</b><button onClick={()=>{choose(m.slot);set(m.text);select(m);fail("");}}>Editar</button></header><p>{m.text}</p>
+ {m.nutrition&&<p>{macros(m.nutrition)}</p>}
+ {m.workoutDate&&<a href="#gym">Entrenamiento · {m.workoutDate} · {summary.series} series</a>}
+ <button onClick={()=>save({op:"deleteMeal",id:m.id})}>Eliminar</button></article>)}
  </section><div><section><Drop/><h3>Hidratación</h3><h2>{fmt(d.day.water," ml")}</h2><p>Meta diaria · {fmt(d.prefs.water," ml")}</p><div className={s.row}>{[250,500,-250].map(ml=><button key={ml} onClick={()=>save({op:"water",ml})}>{ml>0?"+":""}{ml} ml</button>)}</div></section>
  <section><h3>¿Cómo comiste hoy?</h3><p>De muy lejos a muy cerca de tu objetivo</p><Rate name="food" value={d.day.food} save={save}/></section></div></div>;
 }
@@ -140,6 +171,8 @@ function Settings({p,save}:{p:Prefs}&Action){
  <form onChange={()=>done(false)} onSubmit={async e=>{e.preventDefault();done(await save({op:"settings",p:v}));}}>
  {(["morning","evening","gym","weighing","meals","humor"] as const).map((k,i)=><label key={k}><input type="checkbox" checked={v[k]} onChange={()=>set({...v,[k]:!v[k]})}/> {["Resumen 08:30","Cierre 21:30","Gimnasio matinal","Pesaje semanal","Preguntar por comidas pendientes","Sarcasmo al confirmar una falta"][i]}</label>)}
  {(["breakfast","lunch","lead","sleep","steps","water"] as const).map((k,i)=><label key={k}>{["Desayuno","Almuerzo","Aviso previo (15, 30, 45 o 60 min)","Sueño (min)","Pasos","Agua (ml)"][i]}<input required type={i<2?"time":"number"} value={v[k]} onChange={e=>set({...v,[k]:i<2?e.target.value:+e.target.value})}/></label>)}
+ <h3>Metas nutricionales diarias</h3><small>Usa 0 para dejar una meta sin definir.</small>
+ {(["kcalGoal","proteinGoal"] as const).map((k,i)=><label key={k}>{i?"Proteína (g)":"Energía (kcal)"}<input type="number" min="0" max={i?2000:20000} step="any" value={v[k]??0} onFocus={e=>e.target.select()} onChange={e=>set({...v,[k]:+e.target.value})}/></label>)}
  <button className={s.primary}>{ok?"Guardado ✓":"Guardar ajustes"}</button></form></section>;
 }
 function Exams({d,save}:{d:Data}&Action){
