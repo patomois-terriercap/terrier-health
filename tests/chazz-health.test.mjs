@@ -42,3 +42,19 @@ test("paired summaries from compressed days", {skip:!/^127\.0\.0\.1:\d+$/.test(p
   assert.match(await query("entrenamiento","ayer"),/Pádel · 1 h 0 min/);
   assert.doesNotMatch(await query("entrenamiento","semana"),/private|13\/12/);
 });
+
+test("split night, morning nap flag, duplicate, daytime nap and consolidated revision",async()=>{
+  const session=(start,end,minutesAsleep,minutesAwake,deep,light,rem,metadata)=>({
+    interval:{startTime:"2026-01-10T"+start+":00Z",endTime:"2026-01-10T"+end+":00Z"},
+    summary:{minutesAsleep,minutesAwake,stagesSummary:[
+      {type:"DEEP",minutes:deep},{type:"LIGHT",minutes:light},{type:"REM",minutes:rem}]},metadata});
+  const first=session("02:35","06:32","231","6",29,133,69,{mainSleep:true});
+  const second=session("09:37","11:36","117","2",13,52,52,{nap:true});
+  const nap=session("18:00","18:20","20","0",0,20,0,{nap:true});
+  const merged=session("02:35","11:36","348","193",42,185,121,{mainSleep:true});
+  const {sleepLine}=await import("../src/lib/chazz-health.ts");
+  const result=sleepLine([nap,second,first,second],true);
+  assert.match(result,/5 h 48 min \(2 tramos\) · profundo 42 min · ligero 3 h 5 min · REM 2 h 1 min · despierto 3 h 13 min · Otros descansos 20 min/);
+  assert.match(result,/23:35–03:32 · 3 h 51 min\n06:37–08:36 · 1 h 57 min/);
+  assert.match(sleepLine([merged,second,first],false),/^Sueño 5 h 48 min · profundo/);
+});

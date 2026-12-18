@@ -9,6 +9,7 @@ export async function POST(req:Request){
     if(action!==null){
       if(req.headers.get("sec-fetch-site")!=="same-origin" || req.headers.get("origin")!=="https://salud.terriercapital.cl")return reply(403);
       if((await getPortalSession()).loggedIn!==true)return reply(401);
+      if(action==="sleep")return reply(200,{answer:await answer(getDatabase(),"sueno","hoy")});
       const ref=binding(getDatabase());
       if(action==="remove")await ref.delete();
       else if(action==="link"){
