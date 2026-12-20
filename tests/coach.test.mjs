@@ -112,3 +112,17 @@ test("correct a Telegram meal once, link to completed workout and omit unreadabl
  assert.equal(summary.series,1);
  assert.equal(upsertMeal({date:day.date},{...meal,workoutDate:undefined})[0].workoutDate,undefined);
 });
+import {trainedToday,openWorkout} from "../src/lib/coach.ts";
+test("voice workout persists exact plan and cannot overwrite existing work",()=>{
+ const plan=openWorkout(undefined,"09:55",45);
+ assert.deepEqual(plan.list,["Sentadilla con mancuerna al pecho","Jalón al pecho","Press inclinado con mancuernas","Puente de glúteos"]);
+ assert.equal(plan.targets["Puente de glúteos"],"12–15");
+ assert.equal(trainedToday({plan},false),false);
+ plan.sets.test={reps:10};
+ assert.equal(openWorkout(plan,"10:10",60),plan);
+ plan.status="done";
+ assert.equal(openWorkout(plan,"10:10",60),plan);
+ assert(trainedToday({plan},false));
+ assert(trainedToday({runs:[{}]},false));
+ assert(trainedToday(undefined,true));
+});
