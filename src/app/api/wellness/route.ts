@@ -3,7 +3,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -40,8 +40,11 @@ export async function POST(req:Request){
   check(req.headers.get("content-type")==="application/json");
   const raw=await req.text();check(raw.length<8000);
   const b=JSON.parse(raw),op=b.op;
-  if(bot&&!["config","brief","meal","water","openWorkout","plan","status","check"].includes(op))return reply({},403);
-  if(op==="config")return reply({prefs:await settings(),plan:(await days.doc(today).get()).data()?.plan});
+  if(bot&&!["config","brief","meal","fillNutrition","water","openWorkout","plan","status","check"].includes(op))return reply({},403);
+  if(op==="config"){
+    const day=(await days.doc(today).get()).data() as Journal|undefined;
+    return reply({prefs:await settings(),plan:day?.plan,...(bot?{today,pendingNutrition:pendingNutrition(day)}:{})});
+  }
   if(op==="settings"){
     const p={kcalGoal:0,proteinGoal:0,...b.p};
     for(const k of Object.keys(preferences) as (keyof Prefs)[])check(typeof p[k]===typeof preferences[k]);
@@ -89,6 +92,17 @@ export async function POST(req:Request){
   const result=await db.runTransaction(async tx=>{
     const d=(await tx.get(ref)).data() as Journal|undefined;
     const changes:Partial<Journal>&{bodyDate?:string,gymDate?:string}={date:key};
+    if(op==="fillNutrition"){
+      check(bot&&b.date===today&&d&&b.nutrition);
+      const values:Nutrition={};
+      for(const k of nutrients)if(b.nutrition[k]!=null){
+        check(valid(b.nutrition[k],0,k==="kcal"?20000:2000));
+        values[k]=b.nutrition[k];
+      }
+      if(!fillNutrition(d,b.id,b.text,values))return {updated:false};
+      tx.update(ref,{meals:d.meals!});
+      return {updated:true};
+    }
     if(op==="meal"){
       check(slots.includes(b.slot)&&typeof b.text==="string"&&b.text.trim()&&b.text.length<=500);
       const old=d?.meals?.find(m=>m.id===b.id);
