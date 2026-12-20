@@ -176,3 +176,21 @@ export function openWorkout(existing:Plan|undefined,time:string,minutes:number,l
  if(existing&&(existing.status==="planned"||existing.status==="done"||Object.keys(existing.sets).length))return existing;
  return workout(time,minutes,last);
 }
+
+// GYM stores one plan and any treadmill segments on the same local day.
+export function workoutHistory(plans:{date:string,plan:Plan}[],runs:(Run&{date:string})[],today:string){
+  const days=new Map<string,{date:string,plan?:Plan,runs:Run[]}>();
+  for(const {date,plan} of plans){
+    if(date<=today)days.set(date,{date,plan,runs:[]});
+  }
+  for(const run of runs){
+    if(run.date>today)continue;
+    const day=days.get(run.date)??{date:run.date,runs:[] as Run[]};
+    day.runs.push(run);
+    days.set(run.date,day);
+  }
+  return [...days.values()]
+    .filter(({date,plan,runs})=>plan?.status==="done"||
+      (runs.length>0&&!(date===today&&plan?.status==="planned")))
+    .sort((a,b)=>b.date.localeCompare(a.date));
+}
