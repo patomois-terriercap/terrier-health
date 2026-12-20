@@ -4,7 +4,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {withoutWorkout,pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {estimateEmptyMeal,withoutWorkout,pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {gymSessions,tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -45,6 +45,17 @@ export async function POST(req:Request){
   if(op==="config"){
     const day=(await days.doc(today).get()).data() as Journal|undefined;
     return reply({prefs:await settings(),plan:day?.plan,...(bot?{today,pendingNutrition:pendingNutrition(day)}:{})});
+  }
+  if(op==="food"){
+    const ref=days.doc(today);
+    const [day,config]=await Promise.all([db.runTransaction(async tx=>{
+      const journal=(await tx.get(ref)).data() as Journal|undefined;
+      const original=journal?.meals??[];
+      const meals=original.map(estimateEmptyMeal);
+      if(meals.some((meal,i)=>meal!==original[i]))tx.update(ref,{meals});
+      return {date:today,plan:journal?.plan,water:journal?.water,food:journal?.food,meals};
+    }),settings()]);
+    return reply({today,day,prefs:config});
   }
   if(op==="settings"){
     const p={kcalGoal:0,proteinGoal:0,...b.p};
@@ -147,8 +158,8 @@ export async function POST(req:Request){
           nutrition[k]=b.nutrition[k];
         }
       }
-      changes.meals=upsertMeal({...d,date:key},{id:old?.id??(telegram?b.id:randomUUID()),slot:b.slot,
-        text:b.text.trim(),estimated:b.estimated===true,nutrition});
+      changes.meals=upsertMeal({...d,date:key},estimateEmptyMeal({id:old?.id??(telegram?b.id:randomUUID()),slot:b.slot,
+        text:b.text.trim(),estimated:b.estimated===true,nutrition}));
       check(changes.meals.length<=40);
       if(goals){
         tx.set(ref,{...d,...changes});

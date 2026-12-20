@@ -254,3 +254,21 @@ test("deleting a workout keeps the journal and detaches only meals linked to tha
  assert.equal(day.meals[0].workoutDate,date);
  assert.equal(day.plan.minutes,45);
 });
+import {estimateEmptyMeal,servingEstimate} from "../src/lib/coach.ts";
+test("food tab fills missing portions once and includes the result in totals",()=>{
+ const m={slot:"Desayuno",text:"2 huevos sunny side up",estimated:false,id:"old"};
+ for(const id of ["old","tg-12"]){
+   const result=estimateEmptyMeal({...m,id,nutrition:{}});
+   assert.equal(result.estimated,true);
+   assert.equal(result.id,id);
+   assert.deepEqual(result.nutrition,{kcal:180,protein:12.5,carbs:0.8,fat:13.7});
+   assert.equal(estimateEmptyMeal(result),result);
+   assert.deepEqual(mealSummary([result]).totals,result.nutrition);
+ }
+ assert.equal(servingEstimate("Dos huevos fritos y un plátano.").kcal,285);
+ assert.equal(servingEstimate("2 huevos fritos con pan"),undefined);
+ assert.equal(servingEstimate("2 huevos fritos + café"),undefined);
+ assert.equal(servingEstimate("2 huevos fritos sin aceite"),undefined);
+ const manual={...m,nutrition:{fat:0}};
+ assert.equal(estimateEmptyMeal(manual),manual);
+});
