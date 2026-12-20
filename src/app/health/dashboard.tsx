@@ -31,15 +31,16 @@ export default function Dashboard({children}:{children:ReactNode}){
  },[]);
  useEffect(()=>{
    let active=true;
-   if(tab!==6)send({op:["home","tracker","gym","home","exams","config"][tab],n}).then(r=>r.json()).then(d=>{if(active){load({...d,key});warn("");}}).catch(e=>{if(active)warn(e.message);});
+   if(tab!==6)send({op:["home","tracker","gym","food","exams","config"][tab],n}).then(r=>r.json()).then(d=>{if(active){load({...d,key});warn("");}}).catch(e=>{if(active)warn(e.message);});
    return()=>{active=false;};
  },[key,version,tab,n]);
  useEffect(()=>{
-   if(tab!==0&&tab!==2)return;
+   if(tab!==0&&tab!==2&&tab!==3)return;
    const sync=()=>{if(!document.hidden)refresh(v=>v+1);};
    window.addEventListener("focus",sync);
    document.addEventListener("visibilitychange",sync);
-   const timer=tab===2&&!data?.plans?.some(t=>t.date===data.today)?window.setInterval(sync,30000):undefined;
+   const pending=tab===3&&data?.day?.meals?.some(m=>m.id.startsWith("tg-")&&!macros(m.nutrition));
+   const timer=pending||(tab===2&&!data?.plans?.some(t=>t.date===data.today))?window.setInterval(sync,30000):undefined;
    return ()=>{window.removeEventListener("focus",sync);document.removeEventListener("visibilitychange",sync);clearInterval(timer);};
  },[tab,data]);
  const save:Save=async b=>{
@@ -114,7 +115,7 @@ function Food({d,save}:{d:Data}&Action){
  const reset=()=>{select(undefined);set("");choose(slots[0]);fail("");};
  return <div className={s.split}><section><h2>Comidas de hoy</h2>
  <p>{macros(summary.totals)||"Envía una foto a Chazz o registra aquí lo que comiste."}</p>
- {!!meals.length&&<small>Solo valores registrados{meals.some(m=>m.estimated)?" · Incluye estimaciones":""}. Las cifras faltantes quedan en blanco.</small>}
+ {!!meals.length&&<small>{meals.some(m=>m.estimated)?"El total incluye estimaciones.":"Total de valores registrados."} Las cifras faltantes no se suman.</small>}
  {(["kcal","protein"] as const).map(k=>{
    const goal=k==="kcal"?d.prefs.kcalGoal:d.prefs.proteinGoal;
    return goal>0?<p key={k}>{labels[k]} · {summary.totals[k]===undefined?"—":numberCL(summary.totals[k])} / {goal}</p>:null;
@@ -138,7 +139,7 @@ function Food({d,save}:{d:Data}&Action){
  {error&&<p role="alert">{error}</p>}
  <div className={s.row}><button className={s.primary}>{edit?"Guardar cambios":"Registrar"}</button>{edit&&<button type="button" onClick={reset}>Cancelar</button>}</div></form>
  {meals.map(m=><article key={m.id}><header><b>{m.slot}{m.estimated&&" · Estimación"}</b><button onClick={()=>{choose(m.slot);set(m.text);select(m);fail("");}}>Editar</button></header><p>{m.text}</p>
- {m.nutrition&&<p>{macros(m.nutrition)}</p>}
+ {macros(m.nutrition)?<p><strong>{macros(m.nutrition)}</strong></p>:<p>Sin valores nutricionales. Puedes completar la porción o ingresar los valores en Editar.</p>}
  {m.workoutDate&&<a href="#gym">Entrenamiento · {m.workoutDate} · {summary.series} series</a>}
  <button onClick={()=>save({op:"deleteMeal",id:m.id})}>Eliminar</button></article>)}
  </section><div><section><Drop/><h3>Hidratación</h3><h2>{fmt(d.day.water," ml")}</h2><p>Meta diaria · {fmt(d.prefs.water," ml")}</p><div className={s.row}>{[250,500,-250].map(ml=><button key={ml} onClick={()=>save({op:"water",ml})}>{ml>0?"+":""}{ml} ml</button>)}</div></section>
