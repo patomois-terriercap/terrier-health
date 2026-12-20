@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -10,7 +10,7 @@ const stamp=(d:string)=>d.split("-").reverse().slice(0,2).join("/");
 const fmt=(n?:number|null,u="")=>n==null?"—":n.toLocaleString("es-CL",{maximumFractionDigits:1})+u;
 const duration=(n?:number)=>n==null?"—":Math.floor(n/60)+" h "+n%60+" min";
 const clock=(v:string)=>new Date(v).toLocaleTimeString("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit"});
-type Data={runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
+type Data={trained?:boolean,runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
 async function send(payload:object){
  const file=payload instanceof File;
  const res=await fetch("/api/wellness",{method:"POST",headers:file?{"Content-Type":"application/pdf","x-name":encodeURIComponent(payload.name),"x-date":new Date().toLocaleDateString("sv-SE",{timeZone:"America/Santiago"})}:{"Content-Type":"application/json"},body:file?payload:JSON.stringify(payload)});
@@ -33,6 +33,14 @@ export default function Dashboard({children}:{children:ReactNode}){
    if(tab!==6)send({op:["home","tracker","gym","home","exams","config"][tab],n}).then(r=>r.json()).then(d=>{if(active){load({...d,key});warn("");}}).catch(e=>{if(active)warn(e.message);});
    return()=>{active=false;};
  },[key,version,tab,n]);
+ useEffect(()=>{
+   if(tab!==0&&tab!==2)return;
+   const sync=()=>{if(!document.hidden)refresh(v=>v+1);};
+   window.addEventListener("focus",sync);
+   document.addEventListener("visibilitychange",sync);
+   const timer=tab===2&&!data?.plans?.some(t=>t.date===data.today)?window.setInterval(sync,30000):undefined;
+   return ()=>{window.removeEventListener("focus",sync);document.removeEventListener("visibilitychange",sync);clearInterval(timer);};
+ },[tab,data]);
  const save:Save=async b=>{
    wait(true);warn("");
    try{await send(b);refresh(v=>v+1);return true;}
@@ -82,6 +90,11 @@ function Home({d,save}:{d:Data}&Action){
  <div className={s.grid}>
  <section><h3>Últimos 7 días</h3><Plot a={d.trend.map(t=>t.value)} labels={d.trend.map(t=>stamp(t.date))} color="#21b58c"/><p>Los días con distinta cobertura pueden variar.</p></section>
  <section id="checkin"><h3>¿Cómo te sientes?</h3><p>De muy bajo a excelente</p><Rate value={day.mood} name="mood" save={save}/></section>
+ <section><h3>Hoy · Entrenamiento</h3>
+ <p>{day.plan?.status==="done"?"Completado ✓":day.plan?.status==="planned"?"Rutina abierta · "+day.plan.minutes+" min":d.trained?"Actividad registrada ✓":"Sin entrenamiento registrado"}</p>
+ {day.plan&&<p>{Object.keys(day.plan.sets).length} series registradas</p>}
+ {!!day.runs?.length&&<p>Trotadora · {numberCL(day.runs.reduce((n,r)=>n+r.minutes,0))} min · {numberCL(day.runs.reduce((n,r)=>n+r.km,0))} km</p>}
+ <a href="#gym">Ver GYM ↗</a></section>
  <section><h3>Mañana</h3><p>{d.next?.status==="planned"?d.next.time+" · "+d.next.minutes+" min":d.next?.status==="rest"?"Descanso":"¿Entrenas por la mañana?"}</p><a href="#gym">Abrir GYM ↗</a></section>
  </div>
  <details><summary>Cómo se calcula</summary><p>Índice personal de hábitos. Sueño, pasos y agua se comparan con tus metas hasta 100 puntos. Alimentación y bienestar usan tu valoración. La recuperación compara HRV y pulso en reposo con sus medianas previas (hasta 28 días, mínimo 5 registros por indicador). La referencia vale 85 y cada 1% de diferencia suma o resta un punto, en sentido inverso para el pulso. Se promedian los indicadores disponibles y se ajustan los pesos cuando faltan datos. El día en curso es parcial. No es una evaluación médica.</p></details></>;
@@ -189,15 +202,15 @@ function Gym({d,save}:{d:Data}&Action){
  return <><div className={s.row}>{["Hoy","Mañana"].map((v,i)=><button key={v} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>
  {!tomorrow&&<Treadmill key={d.today} today={d.today} runs={(d.runs??[]).filter(r=>r.date===d.today)} save={save}/>}
  <section><h2>{plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
- {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" max="11:59" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
- {plan?.status==="planned"&&<><p>5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias.</p>
+ {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,45,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
+ {plan?.status==="planned"&&<><p>{plan.guide??"5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias."}</p>
  {plan.list.map(name=>{
  const image=name===ropePushdown?"/gym-triceps.webp":name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
  const i=movements.findIndex(m=>m[0]===name),unloaded=bodyweight(name);
  return <article key={String(tomorrow)+name}>
  <header className={s.movement}><div><small>{movements[i][1]}{unloaded?" · Peso corporal":""}</small><h3>{exerciseLabel(name)}</h3></div>
- <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
- <p>{movements[i][2]}</p>
+ <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={name===goblet||name===inclinePress?{backgroundImage:"url(/gym-dumbbells.webp)",backgroundSize:"100% 200%",backgroundPosition:name===goblet?"center top":"center bottom"}:image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
+ <p>{movements[i][2]} {plan.targets?.[name]&&<b>{plan.targets[name]} reps</b>}</p>
  {tomorrow?<p>{setCount(plan,name)} series</p>:Array.from({length:setCount(plan,name)},(_,index)=>{
  const id=name+"-"+index,entry=plan.sets[id],before=priorSet(previous,name,index);
  return entry?<button key={id} className={s.logged} onClick={()=>save({op:"set",name,index,undo:true})}>✓ {index+1} · {displaySet(name,entry)} <small>Deshacer</small></button>:
@@ -208,7 +221,7 @@ function Gym({d,save}:{d:Data}&Action){
  }}>
  <span>{index+1}</span>
  {!unloaded&&<label>Kilos<input name="kg" type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" title="Usa kilos, por ejemplo 12,5" placeholder="Opcional" defaultValue={before.kg?.toString().replace(".",",")} onFocus={e=>e.target.select()}/></label>}
- <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={before.reps??(name===legPress?12:10)} onFocus={e=>e.target.select()}/></label>
+ <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={before.reps??(plan.targets?.[name]?parseInt(plan.targets[name]):name===legPress?12:10)} onFocus={e=>e.target.select()}/></label>
  <button className={s.primary}>✓ Serie</button></form>;})}
  <button className={s.extra} onClick={()=>save({op:"addSet",name,tomorrow})}>+ Agregar serie</button>
  </article>;})}

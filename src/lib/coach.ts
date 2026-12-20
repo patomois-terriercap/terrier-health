@@ -25,7 +25,7 @@ export function upsertMeal(day:Journal,meal:Meal){
  return [...others,meal];
 }
 export type SetLog={kg?:number,reps:number};
-export type Plan={time:string,minutes:number,list:string[],counts?:Record<string,number>,status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
+export type Plan={guide?:string,targets?:Record<string,string>,time:string,minutes:number,list:string[],counts?:Record<string,number>,status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
 export type Run={id:string,minutes:number,km:number,incline:number};
 export function averageSpeed(minutes:number,km:number){
  const speed=km*60/minutes;
@@ -39,6 +39,8 @@ export type Journal={runs?:Run[],date:string, meals?:Meal[],water?:number,mood?:
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
 export const legPress="Prensa de piernas";
+export const goblet="Sentadilla con mancuerna al pecho";
+export const inclinePress="Press inclinado con mancuernas";
 export const ropePushdown="Extensión de tríceps en polea alta con cuerda";
 const machines=new Map([
  [legPress,"LEG PRESS"],
@@ -68,7 +70,9 @@ export const movements=[
  ["Apertura inversa","Espalda","Abre los brazos sin elevar los hombros."],
  ["Abducción de cadera","Piernas","Con apoyo, separa una pierna lateralmente y vuelve."],
  [legPress,"Piernas · Technogym","Apoya ambos pies en la plataforma y empuja con la espalda apoyada. Vuelve con control."],
- [ropePushdown,"Brazos · Tríceps","Mantén los codos junto al torso, extiende los brazos hacia abajo y vuelve con control."]
+ [ropePushdown,"Brazos · Tríceps","Mantén los codos junto al torso, extiende los brazos hacia abajo y vuelve con control."],
+ [goblet,"Piernas","Sostén la mancuerna al pecho y baja con los talones apoyados."],
+ [inclinePress,"Pecho","Con la espalda apoyada en el banco inclinado, empuja las mancuernas hacia arriba."]
 ];
 const unloaded = new Set(["Sentadilla al banco","Puente de glúteos","Elevación de talones","Flexión en pared","Bisagra de cadera","Abducción de cadera"]);
 export const bodyweight=(name:string)=>unloaded.has(name);
@@ -100,6 +104,12 @@ export function priorSet(plans:Plan[],name:string,index:number){
   return {kg,reps};
 }
 export function workout(time:string,minutes:number,last?:Plan):Plan{
+  if(minutes===45){
+    const list=[goblet,"Jalón al pecho",inclinePress,"Puente de glúteos"];
+    return {time,minutes,list,status:"planned",sets:{},
+      targets:Object.fromEntries(list.map((name,i)=>[name,["10","10–12","8–12","12–15"][i]])),
+      guide:"6 min de caminata rápida o bici suave · 30 min de fuerza, 3 series por ejercicio con 60–90 s de descanso · 6 min de bici o elíptica · 3 min de caminata suave."};
+  }
   const rotation=last?.list[0]===movements[0][0]?6:0;
   return {time,minutes,status:"planned",sets:{},list:movements.slice(rotation,rotation+minutes/10).map(x=>x[0])};
 }
@@ -118,4 +128,12 @@ export function score(history:Day[],p:Prefs){
   const parts=["Sueño","Recuperación","Actividad","Alimentación","Bienestar","Hidratación"].map((label,i)=>({label,weight:[25,20,20,20,10,5][i],value:values[i]}));
   const coverage=parts.reduce((s,x)=>s+(x.value===undefined?0:x.weight),0);
   return {parts,coverage,total:coverage?cap(parts.reduce((s,x)=>s+x.weight*(x.value??0),0)/coverage):null};
+}
+
+export function trainedToday(day:Journal|undefined,synced:boolean){
+ return synced||day?.plan?.status==="done"||!!day?.runs?.length;
+}
+export function openWorkout(existing:Plan|undefined,time:string,minutes:number,last?:Plan){
+ if(existing&&(existing.status==="planned"||existing.status==="done"||Object.keys(existing.sets).length))return existing;
+ return workout(time,minutes,last);
 }

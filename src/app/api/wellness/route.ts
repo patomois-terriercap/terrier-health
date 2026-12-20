@@ -3,7 +3,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -40,7 +40,7 @@ export async function POST(req:Request){
   check(req.headers.get("content-type")==="application/json");
   const raw=await req.text();check(raw.length<8000);
   const b=JSON.parse(raw),op=b.op;
-  if(bot&&!["config","brief","meal","water","plan","status","check"].includes(op))return reply({},403);
+  if(bot&&!["config","brief","meal","water","openWorkout","plan","status","check"].includes(op))return reply({},403);
   if(op==="config")return reply({prefs:await settings(),plan:(await days.doc(today).get()).data()?.plan});
   if(op==="settings"){
     const p={kcalGoal:0,proteinGoal:0,...b.p};
@@ -68,7 +68,7 @@ export async function POST(req:Request){
     const [data,p,next]=await Promise.all([tracker(db,29,today,true),settings(),days.doc(tomorrow).get()]);
     const report=score(data.days,p),day=data.days.at(-1);
     const last=[...data.days].reverse().find(d=>d.kg)?.date;
-    const result={today,day,report,prefs:p,last,next:next.data()?.plan,trained:data.sessions.some(s=>s.date===today)};
+    const result={today,day,report,prefs:p,last,next:next.data()?.plan,trained:trainedToday(day,data.sessions.some(s=>s.date===today))};
     if(bot)return reply({...result,day:{steps:day?.steps,sleep:day?.sleep,water:day?.water,slots:day?.meals?.map(m=>m.slot),status:day?.plan?.status}});
     return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p).total}))});
   }
@@ -79,12 +79,12 @@ export async function POST(req:Request){
   }
   if(op==="check"){
     const [d,next,activity]=await Promise.all([days.doc(today).get(),days.doc(tomorrow).get(),db.doc("health_history/exercise/days/"+today).get()]);
-    return reply({slots:(d.data() as Journal)?.meals?.map(m=>m.slot)??[],plan:d.data()?.plan,next:next.data()?.plan,trained:activity.exists});
+    return reply({slots:(d.data() as Journal)?.meals?.map(m=>m.slot)??[],plan:d.data()?.plan,next:next.data()?.plan,trained:trainedToday(d.data() as Journal|undefined,activity.exists)});
   }
   const key=b.tomorrow===true?tomorrow:today;
-  check(key===today||["plan","status","addExercise","addSet"].includes(op));
+  check(key===today||["openWorkout","plan","status","addExercise","addSet"].includes(op));
   const ref=days.doc(key);
-  const last=op==="plan"?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p?.status==="done"):undefined;
+  const last=(op==="plan"||op==="openWorkout")?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p?.status==="done"):undefined;
   const goals=op==="meal"&&bot?await settings():undefined;
   const result=await db.runTransaction(async tx=>{
     const d=(await tx.get(ref)).data() as Journal|undefined;
@@ -125,10 +125,17 @@ export async function POST(req:Request){
       const runs=d?.runs??[];
       changes.runs=runs.some(r=>r.id===run.id)?runs.map(r=>r.id===run.id?run:r):[...runs,run];
       changes.gymDate=key;
-    }else if(op==="plan"){
-      check(/^([0-9]|0[0-9]|1[01]):[0-5]\d$/.test(b.time)&&[30,40,50,60].includes(b.minutes));
-      check(!Object.keys(d?.plan?.sets??{}).length);
-      changes.plan=workout(b.time.padStart(5,"0"),b.minutes,last);changes.gymDate=key;
+    }else if(op==="plan"||op==="openWorkout"){
+      check(typeof b.time==="string"&&clock.test(b.time)&&[30,40,45,50,60].includes(b.minutes));
+      if(op==="openWorkout"){
+        check(bot&&b.date===key);
+        changes.plan=openWorkout(d?.plan,b.time,b.minutes,last);
+        if(changes.plan===d?.plan)return {plan:d.plan,reused:true};
+      }else{
+        check(d?.plan?.status!=="done"&&!Object.keys(d?.plan?.sets??{}).length);
+        changes.plan=workout(b.time,b.minutes,last);
+      }
+      changes.gymDate=key;
     }else if(op==="status"){
       check(["done","missed","rest","planned"].includes(b.status));
       check(d?.plan||b.status==="rest");
