@@ -207,3 +207,17 @@ test("gym history joins treadmill segments to the workout by local date, includi
  assert.equal(history[0].plan,plan);
  assert.equal(history[1].plan,undefined);
 });
+import {pendingNutrition,fillNutrition} from "../src/lib/coach.ts";
+test("estimate only unchanged empty Telegram meals once, preserving label and manual values",()=>{
+ const m={slot:"Desayuno",text:"2 huevos sunny side up",estimated:false,id:"tg-12"};
+ const day={meals:[m,{...m,id:"manual"},{...m,id:"tg-13",nutrition:{fat:0}}]};
+ const values={protein:12.5,kcal:180,fat:13.7};
+ assert.deepEqual(pendingNutrition(day),[{id:m.id,text:m.text}]);
+ assert(!fillNutrition(day,m.id,"otra comida",values));
+ assert(!fillNutrition(day,m.id,m.text,{protein:12}));
+ assert(fillNutrition(day,m.id,m.text,values));
+ assert(!fillNutrition(day,m.id,m.text,values));
+ assert.equal(day.meals[0].estimated,true);
+ assert.equal(day.meals.length,3);
+ assert.deepEqual(mealSummary(day.meals).totals,values);
+});

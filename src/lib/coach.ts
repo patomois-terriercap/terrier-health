@@ -194,3 +194,15 @@ export function workoutHistory(plans:{date:string,plan:Plan}[],runs:(Run&{date:s
       (runs.length>0&&!(date===today&&plan?.status==="planned")))
     .sort((a,b)=>b.date.localeCompare(a.date));
 }
+
+// Only unfilled Telegram entries are eligible. Manual edits take precedence.
+export function pendingNutrition(day?:Journal){
+ return (day?.meals??[]).filter(m=>/^tg-[0-9]+$/.test(m.id)&&!m.estimated&&
+   !nutrients.some(k=>m.nutrition?.[k]!=null)).map(({id,text})=>({id,text}));
+}
+export function fillNutrition(day:Journal,id:string,text:string,values:Nutrition){
+ if(!pendingNutrition(day).some(m=>m.id===id&&m.text===text))return false;
+ if(!["kcal","protein","fat"].every(k=>values[k as keyof Nutrition]!=null))return false;
+ day.meals=day.meals!.map(m=>m.id===id?{...m,nutrition:values,estimated:true}:m);
+ return true;
+}
