@@ -1,9 +1,10 @@
+import {isDeepStrictEqual} from "node:util";
 import {randomUUID} from "node:crypto";
 import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {withoutWorkout,pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {gymSessions,tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -97,14 +98,29 @@ export async function POST(req:Request){
     });
     return reply({ok:true});
   }
-  const key=b.tomorrow===true?tomorrow:today;
-  check(key===today||["openWorkout","plan","status","addExercise","addSet","removeExercise"].includes(op));
+  const historical=!bot&&b.workoutDate!==undefined;
+  if(historical){
+    check(["deleteWorkout","set","addSet","addExercise","removeExercise","treadmill"].includes(op));
+    check(typeof b.workoutDate==="string"&&date.test(b.workoutDate)&&b.workoutDate>=addDays(today,-89)&&b.workoutDate<=today);
+  }
+  const key=historical?b.workoutDate:b.tomorrow===true?tomorrow:today;
+  check(historical||key===today||["openWorkout","plan","status","addExercise","addSet","removeExercise"].includes(op));
   const ref=days.doc(key);
   const last=(op==="plan"||op==="openWorkout")?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p?.status==="done"):undefined;
   const goals=op==="meal"&&bot?await settings():undefined;
   const result=await db.runTransaction(async tx=>{
     const d=(await tx.get(ref)).data() as Journal|undefined;
     const changes:Partial<Journal>&{bodyDate?:string,gymDate?:string}={date:key};
+    if(op==="deleteWorkout"){
+      check(historical&&d&&(d.plan||d.runs?.length));
+      check(isDeepStrictEqual(d.plan??null,b.plan)&&isDeepStrictEqual(d.runs??[],b.runs));
+      tx.set(ref,withoutWorkout(d));
+      return {deleted:true};
+    }
+    if(historical)check(d&&(d.plan||d.runs?.length));
+    // Reuse normal series validation while keeping completed days closed between edits.
+    const editingDone=historical&&d?.plan?.status==="done";
+    if(editingDone&&d?.plan)d.plan.status="planned";
     if(op==="fillNutrition"){
       check(bot&&b.date===today&&d&&b.nutrition);
       const values:Nutrition={};
@@ -146,7 +162,7 @@ export async function POST(req:Request){
       for(const k of ["kg","muscle","fat"] as const)if(b[k]!=null){check(valid(b[k],0.1,k==="fat"?100:400));changes[k]=b[k];}
       check(Object.keys(changes).length>1);changes.bodyDate=key;
     }else if(op==="treadmill"){
-      check(b.date===today&&typeof b.id==="string"&&uuid.test(b.id));
+      check(b.date===key&&typeof b.id==="string"&&uuid.test(b.id));
       const run={id:b.id,minutes:b.minutes,km:b.km,incline:b.incline};
       check(validRun(run));
       const runs=d?.runs??[];
@@ -189,6 +205,7 @@ export async function POST(req:Request){
       }
       changes.plan=plan;
     }else throw new Invalid();
+    if(editingDone&&d?.plan)d.plan.status="done";
     tx.set(ref,{...d,...changes});return changes;
   });
   return reply(result);

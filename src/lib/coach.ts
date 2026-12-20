@@ -225,3 +225,17 @@ export function exerciseGroups(plan?:Plan){
  return [...groups].map(([name,rows])=>({name,rows:rows.sort((a,b)=>a.index-b.index)}))
    .sort((a,b)=>(plan?.list.indexOf(a.name)??0)-(plan?.list.indexOf(b.name)??0));
 }
+
+export function withoutWorkout(day:Journal & {gymDate?:string}){
+ const next={...day};
+ delete next.plan;
+ delete next.runs;
+ delete next.gymDate;
+ if(day.meals)next.meals=day.meals.map(meal=>{
+   if(meal.workoutDate!==day.date)return meal;
+   const copy={...meal};
+   delete copy.workoutDate;
+   return copy;
+ });
+ return next;
+}

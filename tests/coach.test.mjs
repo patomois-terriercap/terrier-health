@@ -246,3 +246,11 @@ test("Fitbit preserves seconds, distinguishes elapsed time and matches Santiago 
  plan.fitbitStart=sessions[2].start;
  assert.equal(fitbitMatch(plan,sessions),sessions[2]);
 });
+import {withoutWorkout} from "../src/lib/coach.ts";
+test("deleting a workout keeps the journal and detaches only meals linked to that date",()=>{
+ const date="2026-12-20";
+ const day={date,gymDate:date,plan:workout("10:00",45),runs:[{minutes:20}],water:800,meals:[{id:"1",workoutDate:date},{id:"2",workoutDate:"2026-12-19"}]};
+ assert.deepEqual(withoutWorkout(day),{date,water:800,meals:[{id:"1"},{id:"2",workoutDate:"2026-12-19"}]});
+ assert.equal(day.meals[0].workoutDate,date);
+ assert.equal(day.plan.minutes,45);
+});
