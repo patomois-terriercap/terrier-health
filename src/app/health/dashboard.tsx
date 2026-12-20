@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {workoutHistory,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -55,7 +55,7 @@ export default function Dashboard({children}:{children:ReactNode}){
  {error&&<div role="alert">{error} <button onClick={()=>{warn("");refresh(v=>v+1);}}>Recargar</button></div>}
  <fieldset disabled={busy} key={key}>
  {tab===6?<div className={s.config}>{children}</div>:!ready?!error&&<p>Consultando Firestore…</p>:
- tab===0?<Home d={data} save={save}/>:tab===1?<Tracker d={data} n={n} range={range} save={save}/>:tab===2?<Gym d={data} save={save}/>:tab===3?<Food d={data} save={save}/>:tab===4?<Exams d={data} save={save}/>:<Settings p={data.prefs} save={save}/>}
+ tab===0?<Home d={data} save={save}/>:tab===1?<Tracker d={data} n={n} range={range} save={save}/>:tab===2?<Gym key={data.today} d={data} save={save}/>:tab===3?<Food d={data} save={save}/>:tab===4?<Exams d={data} save={save}/>:<Settings p={data.prefs} save={save}/>}
  </fieldset>
  </div></main>;
 }
@@ -194,7 +194,9 @@ function Exams({d,save}:{d:Data}&Action){
  {d.files.map(f=><article key={f.id}><p>{f.date} · {f.name}</p><button onClick={async()=>{try{const a=document.createElement("a");a.href=URL.createObjectURL(await (await send({op:"download",id:f.id})).blob());a.download=f.name+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);}catch{set("Error de descarga");}}}>Descargar</button> <button onClick={()=>confirm("¿Eliminar "+f.name+"?")&&save({op:"remove",id:f.id})}>Eliminar</button></article>)}</section>;
 }
 function Gym({d,save}:{d:Data}&Action){
- const [tomorrow,choose]=useState(!d.plans.some(t=>t.date===d.today)&&d.plans.some(t=>t.date===d.tomorrow)),[time,set]=useState("07:30"),[minutes,change]=useState(60);
+ const runs=(d.runs??[]).filter(r=>r.date===d.today);
+ const [draft,setDraft]=useState<RunDraft>();
+ const [tomorrow,choose]=useState(!runs.length&&!d.plans.some(t=>t.date===d.today)&&d.plans.some(t=>t.date===d.tomorrow)),[time,set]=useState("07:30"),[minutes,change]=useState(60);
  const plan=d.plans.find(t=>t.date===(tomorrow?d.tomorrow:d.today))?.plan;
  const previous=d.plans.filter(t=>t.date<(tomorrow?d.tomorrow:d.today)).map(t=>t.plan);
  const options=movements.filter(([name])=>!plan?.list.includes(name));
@@ -211,12 +213,13 @@ function Gym({d,save}:{d:Data}&Action){
  };
  const finish=()=>{
    const count=Object.keys(plan?.sets??{}).length;
-   if(confirm("¿Finalizar el entrenamiento de hoy?\n"+(count===1?"1 serie guardada.":count+" series guardadas.")+" Solo se conservarán los datos guardados. Puedes volver a abrirlo hoy."))status("done");
+   if(confirm("¿Finalizar el entrenamiento de hoy?\n"+workoutSummary(count,runs)+"."+" Solo se conservarán los datos guardados. Puedes volver a abrirlo hoy."))status("done");
  };
  return <><div className={s.row}>{["Hoy","Mañana"].map((v,i)=><button key={v} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>
- {!tomorrow&&<Treadmill key={d.today} today={d.today} runs={(d.runs??[]).filter(r=>r.date===d.today)} save={save}/>}
- <section><h2>{plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
+
+ <section><h2>{!tomorrow&&runs.length&&plan?.status!=="planned"&&plan?.status!=="done"?"Entrenamiento de hoy":plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
  {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,45,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
+ {!tomorrow&&plan?.status!=="done"&&<Treadmill today={d.today} runs={runs} save={save} draft={draft} setDraft={setDraft}/>}
  {plan?.status==="planned"&&<><p>{plan.guide??"5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias."}</p>
  {plan.list.map(name=>{
  const tile=coreExercises.indexOf(name);
@@ -260,16 +263,32 @@ function Gym({d,save}:{d:Data}&Action){
  <select name="exercise" aria-label="Ejercicio adicional" defaultValue="" required><option disabled value="">Elegir ejercicio</option>
  {options.map(([name])=><option key={name} value={name}>{exerciseLabel(name)}</option>)}</select>
  <button>+ Agregar ejercicio</button></form>}
- {!tomorrow&&<button className={s.primary} onClick={finish} disabled={!!editing}>Finalizar entrenamiento</button>
+ {!tomorrow&&<button className={s.primary} onClick={finish} disabled={!!editing||!!draft}>Finalizar entrenamiento</button>
  }
+ {!tomorrow&&draft&&<p>Guarda o cancela el trote antes de finalizar.</p>}
  {!tomorrow&&editing&&<p>Guarda o cancela la edición de la serie antes de finalizar.</p>}</>}
  {plan?.status==="done"&&<>
  <p>Entrenamiento completado ✓</p>
  {!tomorrow&&<button className={s.primary} onClick={()=>status("planned")}>Continuar o editar entrenamiento</button>}
  </>}</section>
  <h2>Progreso</h2>
- {!!d.runs?.length&&<details><summary>Trotadora · Historial</summary>{d.runs.map(r=><p key={r.id}>{r.date} · {runText(r)}</p>)}</details>}
- {d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{exerciseLabel(id.slice(0,id.lastIndexOf("-")))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}</details>)}</>;
+ {workoutHistory(d.plans,d.runs??[],d.today).map(({date,plan,runs})=>{
+   const sets=Object.entries(plan?.sets??{});
+   return <details key={date}>
+     <summary>{date} · {workoutSummary(sets.length,runs)}</summary>
+     {!!runs.length&&<h3>Trotadora</h3>}
+     {runs.map((r,i)=><p key={r.id}>{runs.length>1?"Tramo "+(i+1)+" · ":""}{runText(r)}</p>)}
+     {!!sets.length&&<h3>Series</h3>}
+     {sets.map(([id,v])=><p key={id}>{exerciseLabel(id.slice(0,id.lastIndexOf("-")))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}
+   </details>;
+ })}</>;
+}
+function workoutSummary(count:number,runs:Run[]){
+ const series=count===1?"1 serie":count+" series";
+ if(!runs.length)return series;
+ const minutes=runs.reduce((total,r)=>total+r.minutes,0);
+ const km=runs.reduce((total,r)=>total+r.km,0);
+ return (count?series+" · ":"")+"Trotadora · "+numberCL(minutes)+" min · "+numberCL(km)+" km";
 }
 function displaySet(name:string,entry:SetLog){
  if(entry.seconds!=null)return entry.seconds+" s";
@@ -281,8 +300,8 @@ const numberCL=(value:number)=>value.toLocaleString("es-CL",{maximumFractionDigi
 function runText(run:Run){
  return numberCL(run.minutes)+" min · "+numberCL(run.km)+" km · "+numberCL(run.incline)+" % · "+numberCL(averageSpeed(run.minutes,run.km)??0)+" km/h";
 }
-function Treadmill({today,runs,save}:{today:string,runs:Run[]}&Action){
- const [draft,setDraft]=useState<{id:string,minutes:string,km:string,incline:string}>();
+type RunDraft={id:string,minutes:string,km:string,incline:string};
+function Treadmill({today,runs,save,draft,setDraft}:{today:string,runs:Run[],draft?:RunDraft,setDraft:(value:RunDraft|undefined)=>void}&Action){
  const [error,setError]=useState("");
  function open(run?:Run){
    setError("");
@@ -291,7 +310,7 @@ function Treadmill({today,runs,save}:{today:string,runs:Run[]}&Action){
  const parse=(v:string)=>/^-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$/.test(v.trim())?Number(v.trim().replace(",",".")):NaN;
  const run=draft&&{id:draft.id,minutes:parse(draft.minutes),km:parse(draft.km),incline:parse(draft.incline)};
  const speed=run&&averageSpeed(run.minutes,run.km);
- return <section>
+ return <div>
  <header><h3>Trotadora</h3>{!draft&&<button onClick={()=>open()}>+ Agregar trote</button>}</header>
  {runs.map(r=><div key={r.id} className={s.row}><span>{runText(r)}</span>{!draft&&<button onClick={()=>open(r)}>Editar</button>}</div>)}
  {draft&&run&&<form onSubmit={async e=>{
@@ -307,5 +326,5 @@ function Treadmill({today,runs,save}:{today:string,runs:Run[]}&Action){
  {error&&<span role="alert">{error}</span>}
  <div className={s.row}><button className={s.primary}>Guardar trote</button><button type="button" onClick={()=>setDraft(undefined)}>Cancelar</button></div>
  </form>}
- </section>;
+ </div>;
 }

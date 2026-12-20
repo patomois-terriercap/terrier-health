@@ -193,3 +193,17 @@ test("Shoulder Swirl recalls medicine ball weight and repetitions",()=>{
  plan.sets[shoulderSwirl+"-0"]={kg:4.5,reps:8};
  assert.deepEqual(priorSet([plan],shoulderSwirl,0),{kg:4.5,reps:8});
 });
+import {workoutHistory} from "../src/lib/coach.ts";
+test("gym history joins treadmill segments to the workout by local date, including cardio-only days",()=>{
+ const today="2026-12-20",plan=workout("09:00",45);
+ plan.sets["Jalón al pecho-0"]={reps:12,kg:30};
+ const runs=[today,"2026-12-18",today,"2026-12-19"].map((date,i)=>({date,id:String(i),minutes:10,km:1,incline:2}));
+ const plans=[{date:today,plan},{date:"2026-12-18",plan:{...plan,status:"done"}},{date:"2026-12-17",plan:{...plan,status:"done"}}];
+ assert.equal(workoutHistory(plans,runs,today).length,3);
+ plan.status="done";
+ const history=workoutHistory(plans,runs,today);
+ assert.deepEqual(history.map(d=>d.date),[today,"2026-12-19","2026-12-18","2026-12-17"]);
+ assert.deepEqual(history.map(d=>d.runs.length),[2,1,1,0]);
+ assert.equal(history[0].plan,plan);
+ assert.equal(history[1].plan,undefined);
+});
