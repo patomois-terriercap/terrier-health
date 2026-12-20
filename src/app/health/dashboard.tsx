@@ -1,7 +1,8 @@
 "use client";
 import {useState,useEffect,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {workoutHistory,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {addDays} from "@/lib/dates";
+import {gymDays,exerciseGroups,fitbitMatch,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -193,11 +194,42 @@ function Exams({d,save}:{d:Data}&Action){
  return <section><h2>Archivo médico</h2><p>PDF privado · hasta 3,8 MB · fecha de carga</p><input aria-label="Subir PDF" type="file" accept="application/pdf" onChange={e=>{const f=e.target.files?.[0];if(f&&f.size<=3800000&&f.type==="application/pdf"){set("");save(f);}else set("Elige un PDF de hasta 3,8 MB.");e.target.value="";}}/>{error}
  {d.files.map(f=><article key={f.id}><p>{f.date} · {f.name}</p><button onClick={async()=>{try{const a=document.createElement("a");a.href=URL.createObjectURL(await (await send({op:"download",id:f.id})).blob());a.download=f.name+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);}catch{set("Error de descarga");}}}>Descargar</button> <button onClick={()=>confirm("¿Eliminar "+f.name+"?")&&save({op:"remove",id:f.id})}>Eliminar</button></article>)}</section>;
 }
+function ExerciseImage({name}:{name:string}){
+ const i=movements.findIndex(m=>m[0]===name);
+ if(i<0)return null;
+ const tile=coreExercises.indexOf(name);
+ const image=name===shoulderSwirl?"/gym-shoulder-swirl.webp":name===ezCurl?"/gym-ez.webp":name===abductor?"/gym-abductor.webp":name===ropePushdown?"/gym-triceps.webp":name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
+ return <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={tile>=0?{backgroundImage:"url(/gym-core.webp)",backgroundSize:"200% 200%",backgroundPosition:(tile%2)*100+"% "+Math.floor(tile/2)*100+"%"}:name===goblet||name===inclinePress?{backgroundImage:"url(/gym-dumbbells.webp)",backgroundSize:"100% 200%",backgroundPosition:name===goblet?"center top":"center bottom"}:image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/>;
+}
 function Gym({d,save}:{d:Data}&Action){
  const runs=(d.runs??[]).filter(r=>r.date===d.today);
  const [draft,setDraft]=useState<RunDraft>();
  const [tomorrow,choose]=useState(!runs.length&&!d.plans.some(t=>t.date===d.today)&&d.plans.some(t=>t.date===d.tomorrow)),[time,set]=useState("07:30"),[minutes,change]=useState(60);
  const plan=d.plans.find(t=>t.date===(tomorrow?d.tomorrow:d.today))?.plan;
+ const [sessions,setSessions]=useState<Session[]>([]);
+ const [syncing,syncState]=useState(false),[syncError,syncFail]=useState("");
+ const [revision,reload]=useState(0);
+ useEffect(()=>{
+   let active=true;
+   const read=()=>send({op:"gymSessions"}).then(r=>r.json()).then(data=>{
+     if(active)setSessions(data.sessions??[]);
+   }).catch(()=>{if(active)syncFail("No se pudo consultar Fitbit.");});
+   read();
+   window.addEventListener("focus",read);
+   return ()=>{active=false;window.removeEventListener("focus",read);};
+ },[revision]);
+ async function syncFitbit(){
+   if(syncing)return;
+   syncState(true);syncFail("");
+   try{
+     const res=await fetch("/api/health-sync",{method:"POST",headers:{"X-Terrier-Sync":"week"}});
+     if(!res.ok)throw Error();
+     const result=await res.json();
+     if(!result.completed||result.failed?.includes("Entrenamientos"))throw Error();
+   }catch{syncFail("No se pudo actualizar Fitbit. Se muestran los datos disponibles.");}
+   finally{reload(v=>v+1);syncState(false);}
+ }
+ const todaySession=fitbitMatch(plan,sessions.filter(item=>item.date===d.today));
  const previous=d.plans.filter(t=>t.date<(tomorrow?d.tomorrow:d.today)).map(t=>t.plan);
  const options=movements.filter(([name])=>!plan?.list.includes(name));
  const [editing,edit]=useState("");
@@ -213,21 +245,19 @@ function Gym({d,save}:{d:Data}&Action){
  };
  const finish=()=>{
    const count=Object.keys(plan?.sets??{}).length;
-   if(confirm("¿Finalizar el entrenamiento de hoy?\n"+workoutSummary(count,runs)+"."+" Solo se conservarán los datos guardados. Puedes volver a abrirlo hoy."))status("done");
+   if(confirm("¿Finalizar el entrenamiento de hoy?\n"+workoutSummary(count,runs)+"."+" Solo se conservarán los datos guardados. Puedes volver a abrirlo hoy."))status("done").then(ok=>{if(ok)void syncFitbit();});
  };
  return <><div className={s.row}>{["Hoy","Mañana"].map((v,i)=><button key={v} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>
 
- <section><h2>{!tomorrow&&runs.length&&plan?.status!=="planned"&&plan?.status!=="done"?"Entrenamiento de hoy":plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
+ <section><h2>{plan?.status==="done"?"Entrenamiento completado ✓":!tomorrow&&runs.length&&plan?.status!=="planned"?"Entrenamiento de hoy":plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
  {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,45,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
  {!tomorrow&&plan?.status!=="done"&&<Treadmill today={d.today} runs={runs} save={save} draft={draft} setDraft={setDraft}/>}
  {plan?.status==="planned"&&<><p>{plan.guide??"5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias."}</p>
  {plan.list.map(name=>{
- const tile=coreExercises.indexOf(name);
- const image=name===shoulderSwirl?"/gym-shoulder-swirl.webp":name===ezCurl?"/gym-ez.webp":name===abductor?"/gym-abductor.webp":name===ropePushdown?"/gym-triceps.webp":name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
  const i=movements.findIndex(m=>m[0]===name),unloaded=bodyweight(name);
  return <article key={String(tomorrow)+name}>
  <header className={s.movement}><div><small>{movements[i][1]}{unloaded?" · Peso corporal":""}</small><h3>{exerciseLabel(name)}</h3></div>
- <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={tile>=0?{backgroundImage:"url(/gym-core.webp)",backgroundSize:"200% 200%",backgroundPosition:(tile%2)*100+"% "+Math.floor(tile/2)*100+"%"}:name===goblet||name===inclinePress?{backgroundImage:"url(/gym-dumbbells.webp)",backgroundSize:"100% 200%",backgroundPosition:name===goblet?"center top":"center bottom"}:image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
+ <ExerciseImage name={name}/></header>
  <p>{movements[i][2]} {plan.targets?.[name]&&<b>{plan.targets[name]} reps</b>}</p>
  {tomorrow?<p>{setCount(plan,name)} series</p>:Array.from({length:setCount(plan,name)},(_,index)=>{
  const id=name+"-"+index,entry=plan.sets[id],before=priorSet(previous,name,index);
@@ -268,18 +298,86 @@ function Gym({d,save}:{d:Data}&Action){
  {!tomorrow&&draft&&<p>Guarda o cancela el trote antes de finalizar.</p>}
  {!tomorrow&&editing&&<p>Guarda o cancela la edición de la serie antes de finalizar.</p>}</>}
  {plan?.status==="done"&&<>
- <p>Entrenamiento completado ✓</p>
+ <p>{todaySession?sessionText(todaySession):syncing?"Actualizando Fitbit…":sessions.some(item=>item.date===d.today)?"Elige la sesión de Fitbit en Progreso.":"Duración pendiente de Fitbit"}</p>
  {!tomorrow&&<button className={s.primary} onClick={()=>status("planned")}>Continuar o editar entrenamiento</button>}
  </>}</section>
- <h2>Progreso</h2>
- {workoutHistory(d.plans,d.runs??[],d.today).map(({date,plan,runs})=>{
-   const sets=Object.entries(plan?.sets??{});
-   return <details key={date}>
-     <summary>{date} · {workoutSummary(sets.length,runs)}</summary>
+ <header><h2>Progreso</h2><button onClick={syncFitbit} disabled={syncing}>{syncing?"Actualizando…":"Actualizar Fitbit"}</button></header>
+ {syncError&&<p role="status">{syncError}</p>}
+ <GymHistory d={d} sessions={sessions} save={save}/></>;
+}
+
+function sessionText(session:Session){
+ const sec=session.seconds??Math.round((Date.parse(session.end)-Date.parse(session.start))/1000);
+ const elapsed=[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(v=>String(v).padStart(2,"0")).join(":");
+ return "Fitbit · "+clock(session.start)+" · "+elapsed+(session.elapsedOnly?" transcurrido":" activo");
+}
+function GymHistory({d,sessions,save}:{d:Data,sessions:Session[]}&Action){
+ const [span,changeSpan]=useState(30);
+ const dates=Array.from({length:span},(_,i)=>addDays(d.today,i-span+1));
+ const days=gymDays(d.plans,d.runs??[],sessions,d.today).filter(day=>day.date>=dates[0]);
+ const active=new Set(days.map(day=>day.date));
+ const months=[...new Set(dates.map(date=>date.slice(0,7)))];
+ const show=(date:string)=>{
+   const node=document.getElementById("gym-"+date);
+   if(node instanceof HTMLDetailsElement){
+     node.open=true;
+     node.querySelector("summary")?.focus({preventScroll:true});
+     node.scrollIntoView({block:"start"});
+   }
+ };
+ return <>
+ <section>
+ <header><h3>{active.size} {active.size===1?"día activo":"días activos"}</h3>
+ <select aria-label="Período de actividad" value={span} onChange={e=>changeSpan(Number(e.target.value))}>
+ {[7,30,60,90].map(n=><option key={n} value={n}>Últimos {n} días</option>)}</select></header>
+ <div className={s.months}>{months.map(month=>{
+   const datesInMonth=dates.filter(date=>date.startsWith(month));
+   const start=new Date(datesInMonth[0]+"T12:00:00");
+   const offset=(start.getDay()+6)%7;
+   return <div key={month}>
+     <h4>{start.toLocaleDateString("es-CL",{month:"long",year:"numeric"})}</h4>
+     <div className={s.calendar}>
+     {["Lu","Ma","Mi","Ju","Vi","Sá","Do"].map(label=><small key={label}>{label}</small>)}
+     {datesInMonth.map((date,i)=>{
+       const day=Number(date.slice(-2)),label=date.split("-").reverse().join("/");
+       const style=i===0?{gridColumnStart:offset+1}:undefined;
+       const current=date===d.today?"date":undefined;
+       return active.has(date)?<button key={date} style={style} aria-current={current} aria-label={label+" con actividad"} onClick={()=>show(date)}>{day}</button>:
+        <span key={date} style={style} aria-current={current}>{day}</span>;
+     })}
+     </div>
+   </div>;
+ })}</div>
+ <small>{days.length?"Selecciona un día en verde para ver el entrenamiento.":"Sin actividad registrada en este período."}</small>
+ </section>
+ {days.map(({date,plan,runs,sessions})=>{
+   const matched=fitbitMatch(plan,sessions);
+   const count=Object.keys(plan?.sets??{}).length;
+   const groups=exerciseGroups(plan);
+   const heading=count||runs.length?workoutSummary(count,runs):sessions.length?"Actividad Fitbit":"Sin series";
+   return <details key={date} id={"gym-"+date} className={s.workout}>
+     <summary>{date.split("-").reverse().join("/")} · {heading}
+       {plan?.status==="planned"&&count>0?" · Sin finalizar":""}
+       {matched&&<span>{matched.name} · {sessionText(matched)}</span>}
+       {plan?.status==="done"&&!matched&&<span>{sessions.length?"Selecciona la sesión de Fitbit":"Duración pendiente de Fitbit"}</span>}
+     </summary>
+     {sessions.filter(item=>item!==matched).map(item=><div key={item.start+item.name} className={s.row}>
+      <strong>{item.name}</strong><small>{sessionText(item)}</small>
+      {plan?.status==="done"&&<button onClick={()=>save({op:"linkFitbit",date,start:item.start})}>Usar esta duración</button>}
+     </div>)}
      {!!runs.length&&<h3>Trotadora</h3>}
      {runs.map((r,i)=><p key={r.id}>{runs.length>1?"Tramo "+(i+1)+" · ":""}{runText(r)}</p>)}
-     {!!sets.length&&<h3>Series</h3>}
-     {sets.map(([id,v])=><p key={id}>{exerciseLabel(id.slice(0,id.lastIndexOf("-")))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}
+     <div className={s.tiles}>{groups.map(({name,rows})=>{
+       const values=rows.map(({entry})=>displaySet(name,entry));
+       const same=values.every(v=>v===values[0]);
+       return <div key={name} className={s.tile}>
+         <ExerciseImage name={name}/>
+         <div><h3>{exerciseLabel(name)}</h3>
+         <small>{rows.length===1?"1 serie":rows.length+" series"}</small>
+         {same?<p>{values[0]}{rows.length>1?" por serie":""}</p>:rows.map(({index},i)=><p key={index}>Serie {index+1} · {values[i]}</p>)}
+         </div>
+       </div>;
+     })}</div>
    </details>;
  })}</>;
 }
@@ -288,7 +386,7 @@ function workoutSummary(count:number,runs:Run[]){
  if(!runs.length)return series;
  const minutes=runs.reduce((total,r)=>total+r.minutes,0);
  const km=runs.reduce((total,r)=>total+r.km,0);
- return (count?series+" · ":"")+"Trotadora · "+numberCL(minutes)+" min · "+numberCL(km)+" km";
+ return (count?series+" · ":"")+"Trotadora · "+numberCL(minutes)+" min · "+numberCL(km)+"\u00a0km";
 }
 function displaySet(name:string,entry:SetLog){
  if(entry.seconds!=null)return entry.seconds+" s";

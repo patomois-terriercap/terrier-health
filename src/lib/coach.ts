@@ -25,7 +25,7 @@ export function upsertMeal(day:Journal,meal:Meal){
  return [...others,meal];
 }
 export type SetLog={kg?:number,reps:number,seconds?:never}|{seconds:number,reps?:never,kg?:never};
-export type Plan={guide?:string,targets?:Record<string,string>,time:string,minutes:number,list:string[],counts?:Record<string,number>,status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
+export type Plan={fitbitStart?:string,guide?:string,targets?:Record<string,string>,time:string,minutes:number,list:string[],counts?:Record<string,number>,status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
 export type Run={id:string,minutes:number,km:number,incline:number};
 export function averageSpeed(minutes:number,km:number){
  const speed=km*60/minutes;
@@ -37,7 +37,7 @@ export function validRun(run:Run){
 }
 export type Journal={runs?:Run[],date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
-export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
+export type Session={date:string,name:string,start:string,end:string,seconds?:number,elapsedOnly?:boolean,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
 export const shoulderSwirl="Shoulder Swirl";
 export const plank="Plancha en antebrazos";
 export const coreExercises=["Toques de talón alternados","Dead Bug",plank,"Flexiones de brazos"];
@@ -177,24 +177,6 @@ export function openWorkout(existing:Plan|undefined,time:string,minutes:number,l
  return workout(time,minutes,last);
 }
 
-// GYM stores one plan and any treadmill segments on the same local day.
-export function workoutHistory(plans:{date:string,plan:Plan}[],runs:(Run&{date:string})[],today:string){
-  const days=new Map<string,{date:string,plan?:Plan,runs:Run[]}>();
-  for(const {date,plan} of plans){
-    if(date<=today)days.set(date,{date,plan,runs:[]});
-  }
-  for(const run of runs){
-    if(run.date>today)continue;
-    const day=days.get(run.date)??{date:run.date,runs:[] as Run[]};
-    day.runs.push(run);
-    days.set(run.date,day);
-  }
-  return [...days.values()]
-    .filter(({date,plan,runs})=>plan?.status==="done"||
-      (runs.length>0&&!(date===today&&plan?.status==="planned")))
-    .sort((a,b)=>b.date.localeCompare(a.date));
-}
-
 // Only unfilled Telegram entries are eligible. Manual edits take precedence.
 export function pendingNutrition(day?:Journal){
  return (day?.meals??[]).filter(m=>/^tg-[0-9]+$/.test(m.id)&&!m.estimated&&
@@ -205,4 +187,41 @@ export function fillNutrition(day:Journal,id:string,text:string,values:Nutrition
  if(!["kcal","protein","fat"].every(k=>values[k as keyof Nutrition]!=null))return false;
  day.meals=day.meals!.map(m=>m.id===id?{...m,nutrition:values,estimated:true}:m);
  return true;
+}
+
+export function fitbitMatch(plan:Plan|undefined,sessions:Session[]){
+ if(plan?.status!=="done")return;
+ if(plan.fitbitStart)return sessions.find(s=>s.start===plan.fitbitStart);
+ // Avoid merging unrelated workouts on the same day. Ambiguities need a selection.
+ const [h,m]=plan.time.split(":").map(Number);
+ const clock=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+ const candidates=sessions.filter(s=>{
+   const [hour,minute]=clock.format(new Date(s.start)).split(":").map(Number);
+   return Math.abs(hour*60+minute-h*60-m)<=90;
+ });
+ return candidates.length===1?candidates[0]:undefined;
+}
+
+export function gymDays(plans:{date:string,plan:Plan}[],runs:(Run&{date:string})[],sessions:Session[],today:string){
+ const days=new Map<string,{date:string,plan?:Plan,runs:Run[],sessions:Session[]}>();
+ function day(date:string){
+   if(!days.has(date))days.set(date,{date,runs:[],sessions:[]});
+   return days.get(date)!;
+ }
+ for(const item of plans)if(item.date<=today)day(item.date).plan=item.plan;
+ for(const run of runs)if(run.date<=today)day(run.date).runs.push(run);
+ for(const session of sessions)if(session.date<=today)day(session.date).sessions.push(session);
+ return [...days.values()].filter(d=>d.runs.length||d.sessions.length||Object.keys(d.plan?.sets??{}).length||d.plan?.status==="done")
+   .sort((a,b)=>b.date.localeCompare(a.date));
+}
+
+export function exerciseGroups(plan?:Plan){
+ const groups=new Map<string,{index:number,entry:SetLog}[]>();
+ for(const [id,entry] of Object.entries(plan?.sets??{})){
+   const split=id.lastIndexOf("-"),name=id.slice(0,split);
+   if(!groups.has(name))groups.set(name,[]);
+   groups.get(name)!.push({index:Number(id.slice(split+1)),entry});
+ }
+ return [...groups].map(([name,rows])=>({name,rows:rows.sort((a,b)=>a.index-b.index)}))
+   .sort((a,b)=>(plan?.list.indexOf(a.name)??0)-(plan?.list.indexOf(b.name)??0));
 }

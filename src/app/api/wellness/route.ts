@@ -4,7 +4,7 @@ import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
 import {pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
-import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
+import {gymSessions,tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
 function check(ok:unknown):asserts ok{if(!ok)throw new Invalid();}
@@ -75,14 +75,27 @@ export async function POST(req:Request){
     if(bot)return reply({...result,day:{steps:day?.steps,sleep:day?.sleep,water:day?.water,slots:day?.meals?.map(m=>m.slot),status:day?.plan?.status}});
     return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p).total}))});
   }
+  if(op==="gymSessions")return reply({sessions:await gymSessions(db,addDays(today,-89),today)});
   if(op==="gym"){
-    const records=(await days.where("gymDate","<=",tomorrow).orderBy("gymDate","desc").limit(60).get()).docs.map(d=>({date:d.id,plan:d.get("plan"),runs:d.get("runs")}));
+    const records=(await days.where("gymDate","<=",tomorrow).orderBy("gymDate","desc").limit(91).get()).docs.map(d=>({date:d.id,plan:d.get("plan"),runs:d.get("runs")}));
     return reply({plans:records.filter(r=>r.plan).map(({date,plan})=>({date,plan})),
       runs:records.flatMap(r=>(r.runs??[]).map((run:object)=>({...run,date:r.date}))),today,tomorrow});
   }
   if(op==="check"){
     const [d,next,activity]=await Promise.all([days.doc(today).get(),days.doc(tomorrow).get(),db.doc("health_history/exercise/days/"+today).get()]);
     return reply({slots:(d.data() as Journal)?.meals?.map(m=>m.slot)??[],plan:d.data()?.plan,next:next.data()?.plan,trained:trainedToday(d.data() as Journal|undefined,activity.exists)});
+  }
+  if(op==="linkFitbit"){
+    check(typeof b.date==="string"&&date.test(b.date)&&b.date<=today&&b.date>=addDays(today,-89));
+    const sessions=await gymSessions(db,b.date,b.date);
+    check(sessions.some(s=>s.start===b.start));
+    const ref=days.doc(b.date);
+    await db.runTransaction(async tx=>{
+      const plan=(await tx.get(ref)).get("plan") as Plan|undefined;
+      check(plan?.status==="done");
+      tx.update(ref,{"plan.fitbitStart":b.start});
+    });
+    return reply({ok:true});
   }
   const key=b.tomorrow===true?tomorrow:today;
   check(key===today||["openWorkout","plan","status","addExercise","addSet","removeExercise"].includes(op));

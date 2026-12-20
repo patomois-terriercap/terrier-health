@@ -27,8 +27,9 @@ export function project(day:Day,metric:Metric,items:Row[],sessions:Session[]){
       const interval=row(v.interval),m=row(v.metricsSummary);
       const start=String(interval.startTime),end=String(interval.endTime);
       if(!(Date.parse(end)>Date.parse(start)))continue;
-      const seconds=num(String(v.activeDuration).replace(/s$/,""))??(Date.parse(end)-Date.parse(start))/1000;
-      sessions.push({date:day.date,name:String(v.displayName||v.exerciseType||"Entrenamiento").slice(0,80),start,end,mins:Math.round(seconds/60),km:num(m.distanceMillimeters,1e6),kcal:num(m.caloriesKcal),pulse:num(m.averageHeartRateBeatsPerMinute),steps:num(m.steps),zone:num(m.activeZoneMinutes)});
+      const active=num(String(v.activeDuration).replace(/s$/,""));
+      const seconds=active!=null&&active>0?active:(Date.parse(end)-Date.parse(start))/1000;
+      sessions.push({date:day.date,name:String(v.displayName||v.exerciseType||"Entrenamiento").slice(0,80),start,end,seconds:Math.round(seconds),elapsedOnly:!active||active<0,mins:Math.round(seconds/60),km:num(m.distanceMillimeters,1e6),kcal:num(m.caloriesKcal),pulse:num(m.averageHeartRateBeatsPerMinute),steps:num(m.steps),zone:num(m.activeZoneMinutes)});
     }
   }else if(Object.hasOwn(fields,metric)){
     const [key,field,scale]=fields[metric as keyof typeof fields];
@@ -44,24 +45,7 @@ export async function tracker(db:Firestore,n:number,today:string,compact=false){
   for(let i=0;i<n;i++){const date=addDays(start,i);days.set(date,{date});}
   const metrics=(compact?["steps","sleep","daily-resting-heart-rate","daily-heart-rate-variability","weight","exercise"]:[...Object.keys(fields),"exercise","sleep"]) as Metric[];
   await Promise.all(metrics.map(async metric=>{
-    const col=db.collection("health_history/"+metric+"/days");
-    const result=await col.where("date",">=",start).where("date","<=",today).get();
-    const docs=[...result.docs];
-    if(metric==="weight"||metric==="body-fat"){
-      if(docs.length<4)docs.push(...(await col.where("date","<",start).orderBy("date","desc").limit(4-docs.length).get()).docs);
-    }
-    for(let i=0;i<docs.length;i+=40){
-      const chunk=docs.slice(i,i+40);
-      const refs=chunk.map(d=>d.ref.collection("blocks").doc("0"));
-      const blocks=await db.getAll(...refs);
-      await Promise.all(chunk.map(async (d,j)=>{
-        const bytes=blocks[j].data()?.bytes;
-        const points:{value:unknown}[]=d.get("parts")===1&&bytes&&createHash("sha256").update(bytes).digest("hex")===d.get("hash")?JSON.parse(gunzipSync(bytes).toString()):await readDay(db,metric,d.id)??[];
-        const day=days.get(d.id)??{date:d.id};
-        project(day,metric,points.map(p=>row(p.value)),sessions);
-        days.set(d.id,day);
-      }));
-    }
+    await loadMetric(db,metric,start,today,days,sessions);
   }));
   const journal=db.collection("wellness_days");
   const [entries,body]=await Promise.all([journal.where("date",">=",start).where("date","<=",today).get(),journal.where("bodyDate","<",start).orderBy("bodyDate","desc").limit(12).get()]);
@@ -80,4 +64,32 @@ export async function pulseSeries(db:Firestore,date:string,start:string,end:stri
     }
   }
   return groups.map(a=>a.length?Math.round(a.reduce((s,n)=>s+n)/a.length):null);
+}
+
+
+async function loadMetric(db:Firestore,metric:Metric,start:string,today:string,days:Map<string,Day>,sessions:Session[]){
+    const col=db.collection("health_history/"+metric+"/days");
+    const result=await col.where("date",">=",start).where("date","<=",today).get();
+    const docs=[...result.docs];
+    if(metric==="weight"||metric==="body-fat"){
+      if(docs.length<4)docs.push(...(await col.where("date","<",start).orderBy("date","desc").limit(4-docs.length).get()).docs);
+    }
+    for(let i=0;i<docs.length;i+=40){
+      const chunk=docs.slice(i,i+40);
+      const refs=chunk.map(d=>d.ref.collection("blocks").doc("0"));
+      const blocks=await db.getAll(...refs);
+      await Promise.all(chunk.map(async (d,j)=>{
+        const bytes=blocks[j].data()?.bytes;
+        const points:{value:unknown}[]=d.get("parts")===1&&bytes&&createHash("sha256").update(bytes).digest("hex")===d.get("hash")?JSON.parse(gunzipSync(bytes).toString()):await readDay(db,metric,d.id)??[];
+        const day=days.get(d.id)??{date:d.id};
+        project(day,metric,points.map(p=>row(p.value)),sessions);
+        days.set(d.id,day);
+      }));
+    }
+}
+
+export async function gymSessions(db:Firestore,start:string,today:string){
+  const sessions:Session[]=[];
+  await loadMetric(db,"exercise",start,today,new Map(),sessions);
+  return sessions.sort((a,b)=>Date.parse(b.start)-Date.parse(a.start));
 }
