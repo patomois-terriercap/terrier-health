@@ -198,7 +198,12 @@ function Gym({d,save}:{d:Data}&Action){
  const plan=d.plans.find(t=>t.date===(tomorrow?d.tomorrow:d.today))?.plan;
  const previous=d.plans.filter(t=>t.date<(tomorrow?d.tomorrow:d.today)).map(t=>t.plan);
  const options=movements.filter(([name])=>!plan?.list.includes(name));
+ const [editing,edit]=useState("");
  const status=(status:string)=>save({op:"status",tomorrow,status});
+ const finish=()=>{
+   const count=Object.keys(plan?.sets??{}).length;
+   if(confirm("¿Finalizar el entrenamiento de hoy?\n"+(count===1?"1 serie guardada.":count+" series guardadas.")+" Solo se conservarán los datos guardados. Puedes volver a abrirlo hoy."))status("done");
+ };
  return <><div className={s.row}>{["Hoy","Mañana"].map((v,i)=><button key={v} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>
  {!tomorrow&&<Treadmill key={d.today} today={d.today} runs={(d.runs??[]).filter(r=>r.date===d.today)} save={save}/>}
  <section><h2>{plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
@@ -213,16 +218,25 @@ function Gym({d,save}:{d:Data}&Action){
  <p>{movements[i][2]} {plan.targets?.[name]&&<b>{plan.targets[name]} reps</b>}</p>
  {tomorrow?<p>{setCount(plan,name)} series</p>:Array.from({length:setCount(plan,name)},(_,index)=>{
  const id=name+"-"+index,entry=plan.sets[id],before=priorSet(previous,name,index);
- return entry?<button key={id} className={s.logged} onClick={()=>save({op:"set",name,index,undo:true})}>✓ {index+1} · {displaySet(name,entry)} <small>Deshacer</small></button>:
- <form className={s.series} key={id} onSubmit={e=>{
+ const closeEditor=()=>edit("");
+ return entry&&editing!==id?<div className={s.row} key={id}>
+ <button className={s.logged} disabled={!!editing} onClick={()=>edit(id)}>✓ {index+1} · {displaySet(name,entry)} <small>Editar</small></button>
+ </div>:
+ <div key={id}>
+ <form className={s.series} onSubmit={async e=>{
    e.preventDefault();
    const f=new FormData(e.currentTarget),raw=String(f.get("kg")??"").trim();
-   save({op:"set",name,index,kg:raw?Number(raw.replace(",",".")):undefined,reps:Number(f.get("reps"))});
+   if(await save({op:"set",name,index,kg:raw?Number(raw.replace(",",".")):undefined,reps:Number(f.get("reps"))})&&entry)closeEditor();
  }}>
  <span>{index+1}</span>
- {!unloaded&&<label>Kilos<input name="kg" type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" title="Usa kilos, por ejemplo 12,5" placeholder="Opcional" defaultValue={before.kg?.toString().replace(".",",")} onFocus={e=>e.target.select()}/></label>}
- <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={before.reps??(plan.targets?.[name]?parseInt(plan.targets[name]):name===legPress?12:10)} onFocus={e=>e.target.select()}/></label>
- <button className={s.primary}>✓ Serie</button></form>;})}
+ {!unloaded&&<label>Kilos<input name="kg" type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" title="Usa kilos, por ejemplo 12,5" placeholder="Opcional" defaultValue={(entry?entry.kg:before.kg)?.toString().replace(".",",")} onFocus={e=>e.target.select()}/></label>}
+ <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={entry?.reps??before.reps??(plan.targets?.[name]?parseInt(plan.targets[name]):name===legPress?12:10)} onFocus={e=>e.target.select()}/></label>
+ <button className={s.primary}>{entry?"Guardar":"✓ Serie"}</button></form>
+ {entry&&<div className={s.row}>
+ <button onClick={closeEditor}>Cancelar</button>
+ <button onClick={async()=>{if(confirm("¿Deshacer esta serie?")&&await save({op:"set",name,index,undo:true}))closeEditor();}}>Deshacer serie</button>
+ </div>}
+ </div>;})}
  <button className={s.extra} onClick={()=>save({op:"addSet",name,tomorrow})}>+ Agregar serie</button>
  </article>;})}
  {!!options.length&&<form key={String(tomorrow)+options.length} className={s.row} onSubmit={e=>{
@@ -231,8 +245,13 @@ function Gym({d,save}:{d:Data}&Action){
  <select name="exercise" aria-label="Ejercicio adicional" defaultValue="" required><option disabled value="">Elegir ejercicio</option>
  {options.map(([name])=><option key={name} value={name}>{exerciseLabel(name)}</option>)}</select>
  <button>+ Agregar ejercicio</button></form>}
- {!tomorrow&&<button className={s.primary} onClick={()=>status("done")}>Finalizar entrenamiento</button>}</>}
- {plan?.status==="done"&&<p>Entrenamiento completado ✓</p>}</section>
+ {!tomorrow&&<button className={s.primary} onClick={finish} disabled={!!editing}>Finalizar entrenamiento</button>
+ }
+ {!tomorrow&&editing&&<p>Guarda o cancela la edición de la serie antes de finalizar.</p>}</>}
+ {plan?.status==="done"&&<>
+ <p>Entrenamiento completado ✓</p>
+ {!tomorrow&&<button className={s.primary} onClick={()=>status("planned")}>Continuar o editar entrenamiento</button>}
+ </>}</section>
  <h2>Progreso</h2>
  {!!d.runs?.length&&<details><summary>Trotadora · Historial</summary>{d.runs.map(r=><p key={r.id}>{r.date} · {runText(r)}</p>)}</details>}
  {d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{exerciseLabel(id.slice(0,id.lastIndexOf("-")))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}</details>)}</>;
