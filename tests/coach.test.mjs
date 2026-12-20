@@ -193,15 +193,15 @@ test("Shoulder Swirl recalls medicine ball weight and repetitions",()=>{
  plan.sets[shoulderSwirl+"-0"]={kg:4.5,reps:8};
  assert.deepEqual(priorSet([plan],shoulderSwirl,0),{kg:4.5,reps:8});
 });
-import {workoutHistory} from "../src/lib/coach.ts";
+
 test("gym history joins treadmill segments to the workout by local date, including cardio-only days",()=>{
  const today="2026-12-20",plan=workout("09:00",45);
  plan.sets["Jalón al pecho-0"]={reps:12,kg:30};
  const runs=[today,"2026-12-18",today,"2026-12-19"].map((date,i)=>({date,id:String(i),minutes:10,km:1,incline:2}));
  const plans=[{date:today,plan},{date:"2026-12-18",plan:{...plan,status:"done"}},{date:"2026-12-17",plan:{...plan,status:"done"}}];
- assert.equal(workoutHistory(plans,runs,today).length,3);
+ assert.equal(gymDays(plans,runs,[],today).length,4);
  plan.status="done";
- const history=workoutHistory(plans,runs,today);
+ const history=gymDays(plans,runs,[],today);
  assert.deepEqual(history.map(d=>d.date),[today,"2026-12-19","2026-12-18","2026-12-17"]);
  assert.deepEqual(history.map(d=>d.runs.length),[2,1,1,0]);
  assert.equal(history[0].plan,plan);
@@ -220,4 +220,29 @@ test("estimate only unchanged empty Telegram meals once, preserving label and ma
  assert.equal(day.meals[0].estimated,true);
  assert.equal(day.meals.length,3);
  assert.deepEqual(mealSummary(day.meals).totals,values);
+});
+import {gymDays,fitbitMatch,exerciseGroups} from "../src/lib/coach.ts";
+test("gym calendar joins dates without duplicate markers or future and unstarted plans",()=>{
+ const plan=workout("10:15",60),date="2026-12-20";
+ const plans=[{date,plan},{date:"2026-12-19",plan:workout("10:15",30)}];
+ assert.deepEqual(gymDays(plans,[],[],date),[]);
+ plan.sets["Remo sentado-1"]={kg:25,reps:8};
+ plan.sets["Remo sentado-0"]={kg:20,reps:10};
+ plan.sets["Sentadilla al banco-0"]={reps:10};
+ const days=gymDays(plans,[{date}],[{date},{date:"2026-12-17"},{date:"2026-12-21"}],date);
+ assert.deepEqual(days.map(d=>d.date),[date,"2026-12-17"]);
+ assert.deepEqual(exerciseGroups(plan)[1].rows.map(r=>r.entry.kg),[20,25]);
+});
+test("Fitbit preserves seconds, distinguishes elapsed time and matches Santiago local hours",()=>{
+ const day={date:"2026-12-20"},sessions=[],plan=workout("10:15",60);
+ plan.status="done";
+ const point=(hour,activeDuration)=>({interval:{startTime:"2026-12-20T"+hour+":00:00Z",endTime:"2026-12-20T"+(hour+1)+":00:00Z"},activeDuration});
+ project(day,"exercise",[point(13,"3157s"),point(20),point(14,"1500s")],sessions);
+ assert.equal(sessions[0].seconds,3157);
+ assert.equal(sessions[1].elapsedOnly,true);
+ assert.equal(fitbitMatch(plan,[sessions[1]]),undefined);
+ assert.equal(fitbitMatch(plan,sessions.slice(0,2)),sessions[0]);
+ assert.equal(fitbitMatch(plan,sessions),undefined);
+ plan.fitbitStart=sessions[2].start;
+ assert.equal(fitbitMatch(plan,sessions),sessions[2]);
 });
