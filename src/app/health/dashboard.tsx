@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -220,7 +220,7 @@ function Gym({d,save}:{d:Data}&Action){
  {plan?.status==="planned"&&<><p>{plan.guide??"5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias."}</p>
  {plan.list.map(name=>{
  const tile=coreExercises.indexOf(name);
- const image=name===ezCurl?"/gym-ez.webp":name===abductor?"/gym-abductor.webp":name===ropePushdown?"/gym-triceps.webp":name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
+ const image=name===shoulderSwirl?"/gym-shoulder-swirl.webp":name===ezCurl?"/gym-ez.webp":name===abductor?"/gym-abductor.webp":name===ropePushdown?"/gym-triceps.webp":name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
  const i=movements.findIndex(m=>m[0]===name),unloaded=bodyweight(name);
  return <article key={String(tomorrow)+name}>
  <header className={s.movement}><div><small>{movements[i][1]}{unloaded?" · Peso corporal":""}</small><h3>{exerciseLabel(name)}</h3></div>
@@ -240,7 +240,7 @@ function Gym({d,save}:{d:Data}&Action){
    if(await save({op:"set",name,index,...values})&&entry)closeEditor();
  }}>
  <span>{index+1}</span>
- {!unloaded&&<label>Kilos<input name="kg" type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" title="Usa kilos, por ejemplo 12,5" placeholder="Opcional" defaultValue={(entry?entry.kg:before.kg)?.toString().replace(".",",")} onFocus={e=>e.target.select()}/></label>}
+ {!unloaded&&<label>{name===shoulderSwirl?"Kg del balón":"Kilos"}<input name="kg" type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" title="Usa kilos, por ejemplo 12,5" placeholder="Opcional" defaultValue={(entry?entry.kg:before.kg)?.toString().replace(".",",")} onFocus={e=>e.target.select()}/></label>}
  {name===plank?<label>Segundos<input type="number" inputMode="numeric" min={1} max={86400} name="seconds" required defaultValue={entry?.seconds??before.seconds??30} onFocus={e=>e.target.select()}/></label>:
  <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={entry?.reps??before.reps??(plan.targets?.[name]?parseInt(plan.targets[name]):name===legPress?12:10)} onFocus={e=>e.target.select()}/></label>}
  <button className={s.primary}>{entry?"Guardar":"✓ Serie"}</button></form>

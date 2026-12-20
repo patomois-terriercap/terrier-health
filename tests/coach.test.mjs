@@ -184,3 +184,12 @@ test("four core movements use bodyweight and plank stores seconds independently"
  assert(!removeExercise(plan,plank,expected));
  assert(removeExercise(plan,plank,savedSeries(plan,plank)));
 });
+import {shoulderSwirl} from "../src/lib/coach.ts";
+test("Shoulder Swirl recalls medicine ball weight and repetitions",()=>{
+ const plan=workout("09:00",45);
+ assert(expandPlan(plan,"addExercise",shoulderSwirl));
+ assert.equal(exerciseLabel(shoulderSwirl),"Shoulder Swirl");
+ assert.equal(bodyweight(shoulderSwirl),false);
+ plan.sets[shoulderSwirl+"-0"]={kg:4.5,reps:8};
+ assert.deepEqual(priorSet([plan],shoulderSwirl,0),{kg:4.5,reps:8});
+});

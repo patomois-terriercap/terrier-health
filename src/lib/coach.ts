@@ -38,6 +38,7 @@ export function validRun(run:Run){
 export type Journal={runs?:Run[],date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
+export const shoulderSwirl="Shoulder Swirl";
 export const plank="Plancha en antebrazos";
 export const coreExercises=["Toques de talón alternados","Dead Bug",plank,"Flexiones de brazos"];
 const [heelTaps,deadBug,,pushups]=coreExercises;
@@ -87,7 +88,8 @@ export const movements=[
  [heelTaps,"Core · Oblicuos","Con las rodillas flexionadas y los pies apoyados, eleva un poco los hombros y toca los talones alternando lados. Cada toque cuenta como una repetición."],
  [deadBug,"Core","Boca arriba, extiende un brazo y la pierna contraria sin arquear la espalda. Alterna los lados y cuenta una repetición por lado."],
  [plank,"Core","Apoya los antebrazos con los codos bajo los hombros y mantén el cuerpo alineado. Registra el tiempo en segundos."],
- [pushups,"Pecho · Tríceps · Core","Con el cuerpo alineado, baja el pecho hacia el suelo y empuja para volver a subir."]
+ [pushups,"Pecho · Tríceps · Core","Con el cuerpo alineado, baja el pecho hacia el suelo y empuja para volver a subir."],
+ [shoulderSwirl,"Hombros · Balón medicinal","Empieza con el balón medicinal sobre la cabeza. Haz una rotación completa y vuelve al punto de partida. Cada vuelta cuenta como una repetición."]
 ];
 const unloaded = new Set([...coreExercises,"Sentadilla al banco","Puente de glúteos","Elevación de talones","Flexión en pared","Bisagra de cadera","Abducción de cadera"]);
 export const bodyweight=(name:string)=>unloaded.has(name);
