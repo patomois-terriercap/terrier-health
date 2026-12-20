@@ -83,6 +83,23 @@ const unloaded = new Set(["Sentadilla al banco","Puente de glúteos","Elevación
 export const bodyweight=(name:string)=>unloaded.has(name);
 export const setCount=(plan:Plan,name:string)=>plan.counts?.[name]??3;
 
+export function savedSeries(plan:Plan,name:string){
+  return Object.keys(plan.sets).filter(id=>id.slice(0,id.lastIndexOf("-"))===name).sort()
+    .map(id=>[id,plan.sets[id].reps,plan.sets[id].kg??null] as const);
+}
+
+export function removeExercise(plan:Plan,name:string,expected:unknown){
+  if(plan.status!=="planned"||!plan.list.includes(name))return false;
+  // Reject a stale confirmation if another tab saved or edited a set.
+  const rows=savedSeries(plan,name);
+  if(JSON.stringify(rows)!==JSON.stringify(expected))return false;
+  plan.list=plan.list.filter(item=>item!==name);
+  for(const [id] of rows)delete plan.sets[id];
+  if(plan.counts)delete plan.counts[name];
+  if(plan.targets)delete plan.targets[name];
+  return true;
+}
+
 export function expandPlan(plan:Plan,op:"addSet"|"addExercise",name:string){
   if(plan.status!=="planned"||!movements.some(m=>m[0]===name))return false;
   if(op==="addExercise"){

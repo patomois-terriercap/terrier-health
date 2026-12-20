@@ -3,7 +3,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -82,7 +82,7 @@ export async function POST(req:Request){
     return reply({slots:(d.data() as Journal)?.meals?.map(m=>m.slot)??[],plan:d.data()?.plan,next:next.data()?.plan,trained:trainedToday(d.data() as Journal|undefined,activity.exists)});
   }
   const key=b.tomorrow===true?tomorrow:today;
-  check(key===today||["openWorkout","plan","status","addExercise","addSet"].includes(op));
+  check(key===today||["openWorkout","plan","status","addExercise","addSet","removeExercise"].includes(op));
   const ref=days.doc(key);
   const last=(op==="plan"||op==="openWorkout")?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p?.status==="done"):undefined;
   const goals=op==="meal"&&bot?await settings():undefined;
@@ -140,6 +140,9 @@ export async function POST(req:Request){
       check(["done","missed","rest","planned"].includes(b.status));
       check(d?.plan||b.status==="rest");
       changes.plan={...(d?.plan??workout("08:00",60)),status:b.status};changes.gymDate=key;
+    }else if(op==="removeExercise"){
+      check(b.date===key&&d?.plan&&removeExercise(d.plan,b.name,b.expected));
+      changes.plan=d.plan;
     }else if(op==="addSet"||op==="addExercise"){
       check(d?.plan&&expandPlan(d.plan,op,b.name));
       changes.plan=d.plan;
