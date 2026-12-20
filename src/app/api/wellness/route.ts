@@ -3,7 +3,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
 import {tracker,todayCL,pulseSeries} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -150,6 +150,10 @@ export async function POST(req:Request){
       const plan=d?.plan;check(plan&&plan.status==="planned"&&plan.list.includes(b.name)&&Number.isInteger(b.index)&&b.index>=0&&b.index<setCount(plan,b.name));
       const id=b.name+"-"+b.index;
       if(b.undo)delete plan.sets[id];
+      else if(b.name===plank){
+        check(Number.isInteger(b.seconds)&&valid(b.seconds,1,86400));
+        plan.sets[id]={seconds:b.seconds};
+      }
       else{
         check(Number.isInteger(b.reps)&&valid(b.reps,1,200));
         const entry={reps:b.reps};

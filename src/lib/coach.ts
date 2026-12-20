@@ -24,7 +24,7 @@ export function upsertMeal(day:Journal,meal:Meal){
  if(meal.slot==="Postentrenamiento"&&day.plan?.status==="done")meal.workoutDate=day.date;
  return [...others,meal];
 }
-export type SetLog={kg?:number,reps:number};
+export type SetLog={kg?:number,reps:number,seconds?:never}|{seconds:number,reps?:never,kg?:never};
 export type Plan={guide?:string,targets?:Record<string,string>,time:string,minutes:number,list:string[],counts?:Record<string,number>,status:"planned"|"done"|"missed"|"rest",sets:Record<string,SetLog>};
 export type Run={id:string,minutes:number,km:number,incline:number};
 export function averageSpeed(minutes:number,km:number){
@@ -38,6 +38,9 @@ export function validRun(run:Run){
 export type Journal={runs?:Run[],date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
+export const plank="Plancha en antebrazos";
+export const coreExercises=["Toques de talón alternados","Dead Bug",plank,"Flexiones de brazos"];
+const [heelTaps,deadBug,,pushups]=coreExercises;
 export const abductor="Abducción de cadera en máquina";
 export const ezCurl="Curl de bíceps con barra larga (EZ)";
 export const legPress="Prensa de piernas";
@@ -45,6 +48,9 @@ export const goblet="Sentadilla con mancuerna al pecho";
 export const inclinePress="Press inclinado con mancuernas";
 export const ropePushdown="Extensión de tríceps en polea alta con cuerda";
 const machines=new Map([
+ [heelTaps,"HEEL TAPS"],
+ [plank,"PLANK"],
+ [pushups,"PUSHUPS"],
  [abductor,"ABDUCTOR"],
  [legPress,"LEG PRESS"],
  [ropePushdown,"TRICEPS ROPE PUSHDOWN"],
@@ -77,15 +83,19 @@ export const movements=[
  [goblet,"Piernas","Sostén la mancuerna al pecho y baja con los talones apoyados."],
  [inclinePress,"Pecho","Con la espalda apoyada en el banco inclinado, empuja las mancuernas hacia arriba."],
  [abductor,"Cadera · Technogym","Apoya la parte externa de los muslos en las almohadillas. Abre las piernas y vuelve con control."],
- [ezCurl,"Bíceps · Barra Z","Mantén los codos junto al torso y baja la barra con control. Registra el peso total de la barra con los discos."]
+ [ezCurl,"Bíceps · Barra Z","Mantén los codos junto al torso y baja la barra con control. Registra el peso total de la barra con los discos."],
+ [heelTaps,"Core · Oblicuos","Con las rodillas flexionadas y los pies apoyados, eleva un poco los hombros y toca los talones alternando lados. Cada toque cuenta como una repetición."],
+ [deadBug,"Core","Boca arriba, extiende un brazo y la pierna contraria sin arquear la espalda. Alterna los lados y cuenta una repetición por lado."],
+ [plank,"Core","Apoya los antebrazos con los codos bajo los hombros y mantén el cuerpo alineado. Registra el tiempo en segundos."],
+ [pushups,"Pecho · Tríceps · Core","Con el cuerpo alineado, baja el pecho hacia el suelo y empuja para volver a subir."]
 ];
-const unloaded = new Set(["Sentadilla al banco","Puente de glúteos","Elevación de talones","Flexión en pared","Bisagra de cadera","Abducción de cadera"]);
+const unloaded = new Set([...coreExercises,"Sentadilla al banco","Puente de glúteos","Elevación de talones","Flexión en pared","Bisagra de cadera","Abducción de cadera"]);
 export const bodyweight=(name:string)=>unloaded.has(name);
 export const setCount=(plan:Plan,name:string)=>plan.counts?.[name]??3;
 
 export function savedSeries(plan:Plan,name:string){
   return Object.keys(plan.sets).filter(id=>id.slice(0,id.lastIndexOf("-"))===name).sort()
-    .map(id=>[id,plan.sets[id].reps,plan.sets[id].kg??null] as const);
+    .map(id=>[id,plan.sets[id].seconds??plan.sets[id].reps,plan.sets[id].kg??null] as const);
 }
 
 export function removeExercise(plan:Plan,name:string,expected:unknown){
@@ -114,16 +124,21 @@ export function expandPlan(plan:Plan,op:"addSet"|"addExercise",name:string){
 
 // History arrives newest first. Ignore days where this exercise was skipped.
 export function priorSet(plans:Plan[],name:string,index:number){
-  let reps:number|undefined,kg:number|undefined;
+  let reps:number|undefined,kg:number|undefined,seconds:number|undefined;
   for(const plan of plans){
     if(!plan.list.includes(name))continue;
     const rows=Array.from({length:setCount(plan,name)},(_,i)=>plan.sets[name+"-"+i]);
     const same=rows[index];
+    if(name===plank){
+      seconds=same?.seconds??rows.findLast(row=>row)?.seconds;
+      if(seconds!=null)break;
+      continue;
+    }
     reps??=same?.reps??rows.findLast(row=>row)?.reps;
     if(!bodyweight(name))kg??=same?.kg??rows.findLast(row=>row?.kg!=null)?.kg;
     if(reps!=null&&(bodyweight(name)||kg!=null))break;
   }
-  return {kg,reps};
+  return {kg,reps,...(seconds!=null?{seconds}:{})};
 }
 export function workout(time:string,minutes:number,last?:Plan):Plan{
   if(minutes===45){
