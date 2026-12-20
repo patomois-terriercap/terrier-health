@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -219,11 +219,12 @@ function Gym({d,save}:{d:Data}&Action){
  {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,45,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
  {plan?.status==="planned"&&<><p>{plan.guide??"5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias."}</p>
  {plan.list.map(name=>{
+ const tile=coreExercises.indexOf(name);
  const image=name===ezCurl?"/gym-ez.webp":name===abductor?"/gym-abductor.webp":name===ropePushdown?"/gym-triceps.webp":name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
  const i=movements.findIndex(m=>m[0]===name),unloaded=bodyweight(name);
  return <article key={String(tomorrow)+name}>
  <header className={s.movement}><div><small>{movements[i][1]}{unloaded?" · Peso corporal":""}</small><h3>{exerciseLabel(name)}</h3></div>
- <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={name===goblet||name===inclinePress?{backgroundImage:"url(/gym-dumbbells.webp)",backgroundSize:"100% 200%",backgroundPosition:name===goblet?"center top":"center bottom"}:image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
+ <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={tile>=0?{backgroundImage:"url(/gym-core.webp)",backgroundSize:"200% 200%",backgroundPosition:(tile%2)*100+"% "+Math.floor(tile/2)*100+"%"}:name===goblet||name===inclinePress?{backgroundImage:"url(/gym-dumbbells.webp)",backgroundSize:"100% 200%",backgroundPosition:name===goblet?"center top":"center bottom"}:image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/></header>
  <p>{movements[i][2]} {plan.targets?.[name]&&<b>{plan.targets[name]} reps</b>}</p>
  {tomorrow?<p>{setCount(plan,name)} series</p>:Array.from({length:setCount(plan,name)},(_,index)=>{
  const id=name+"-"+index,entry=plan.sets[id],before=priorSet(previous,name,index);
@@ -235,11 +236,13 @@ function Gym({d,save}:{d:Data}&Action){
  <form className={s.series} onSubmit={async e=>{
    e.preventDefault();
    const f=new FormData(e.currentTarget),raw=String(f.get("kg")??"").trim();
-   if(await save({op:"set",name,index,kg:raw?Number(raw.replace(",",".")):undefined,reps:Number(f.get("reps"))})&&entry)closeEditor();
+   const values=name===plank?{seconds:Number(f.get("seconds"))}:{kg:raw?Number(raw.replace(",",".")):undefined,reps:Number(f.get("reps"))};
+   if(await save({op:"set",name,index,...values})&&entry)closeEditor();
  }}>
  <span>{index+1}</span>
  {!unloaded&&<label>Kilos<input name="kg" type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" title="Usa kilos, por ejemplo 12,5" placeholder="Opcional" defaultValue={(entry?entry.kg:before.kg)?.toString().replace(".",",")} onFocus={e=>e.target.select()}/></label>}
- <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={entry?.reps??before.reps??(plan.targets?.[name]?parseInt(plan.targets[name]):name===legPress?12:10)} onFocus={e=>e.target.select()}/></label>
+ {name===plank?<label>Segundos<input type="number" inputMode="numeric" min={1} max={86400} name="seconds" required defaultValue={entry?.seconds??before.seconds??30} onFocus={e=>e.target.select()}/></label>:
+ <label>Reps<input type="text" inputMode="numeric" pattern="[0-9]+" name="reps" required defaultValue={entry?.reps??before.reps??(plan.targets?.[name]?parseInt(plan.targets[name]):name===legPress?12:10)} onFocus={e=>e.target.select()}/></label>}
  <button className={s.primary}>{entry?"Guardar":"✓ Serie"}</button></form>
  {entry&&<div className={s.row}>
  <button onClick={closeEditor}>Cancelar</button>
@@ -269,6 +272,7 @@ function Gym({d,save}:{d:Data}&Action){
  {d.plans.filter(t=>t.plan.status==="done").map(t=><details key={t.date}><summary>{t.date} · {Object.keys(t.plan.sets).length} series</summary>{Object.entries(t.plan.sets).map(([id,v])=><p key={id}>{exerciseLabel(id.slice(0,id.lastIndexOf("-")))} · Serie {Number(id.split("-").at(-1))+1} · {displaySet(id.slice(0,id.lastIndexOf("-")),v)}</p>)}</details>)}</>;
 }
 function displaySet(name:string,entry:SetLog){
+ if(entry.seconds!=null)return entry.seconds+" s";
  const weight=bodyweight(name)||entry.kg==null?"":entry.kg.toLocaleString("es-CL")+" kg × ";
  return weight+entry.reps+" reps";
 }

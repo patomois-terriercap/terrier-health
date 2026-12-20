@@ -168,3 +168,19 @@ test("remove only the confirmed exercise and its saved sets from an open plan",(
  plan.status="done";
  assert(!removeExercise(plan,other,savedSeries(plan,other)));
 });
+import {coreExercises,plank} from "../src/lib/coach.ts";
+test("four core movements use bodyweight and plank stores seconds independently",()=>{
+ const plan=workout("09:00",45);
+ assert.equal(coreExercises.length,4);
+ for(const name of coreExercises){
+   assert(bodyweight(name));
+   assert(expandPlan(plan,"addExercise",name));
+   assert.equal(setCount(plan,name),3);
+ }
+ plan.sets[plank+"-0"]={seconds:45};
+ assert.deepEqual(priorSet([plan],plank,1),{kg:undefined,reps:undefined,seconds:45});
+ const expected=savedSeries(plan,plank);
+ plan.sets[plank+"-0"].seconds=60;
+ assert(!removeExercise(plan,plank,expected));
+ assert(removeExercise(plan,plank,savedSeries(plan,plank)));
+});
