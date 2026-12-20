@@ -58,3 +58,6 @@
 .runFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr));gap:10px;max-width:540px}
 .runFields label{min-width:0;font-size:13px;color:var(--mut)}
 .inner .runFields input{font-size:16px;padding:10px}
+
+.inner .removeExercise{margin-left:auto;min-height:44px;border:0;padding:8px 0;color:#a53232;font-weight:500}
+.page[data-dark=true] .removeExercise{color:#ffadad}

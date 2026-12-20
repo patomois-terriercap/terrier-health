@@ -143,3 +143,28 @@ test("weighted abductor and EZ curl keep separate histories in an active workout
  assert.equal(priorSet([plan],"Abducción de cadera",0).kg,undefined);
  assert.equal(priorSet([plan],"Curl de bíceps",0).kg,undefined);
 });
+import {removeExercise,savedSeries} from "../src/lib/coach.ts";
+test("remove only the confirmed exercise and its saved sets from an open plan",()=>{
+ const plan=workout("09:55",45);
+ const [name,other]=plan.list;
+ expandPlan(plan,"addSet",name);
+ plan.sets[other+"-0"]={reps:12};
+ const stale=savedSeries(plan,name);
+ plan.sets[name+"-3"]={kg:15,reps:10};
+ assert(!removeExercise(plan,name,stale));
+ const old=savedSeries(plan,name);
+ plan.sets[name+"-3"].kg=20;
+ assert(!removeExercise(plan,name,old));
+ const snapshot=savedSeries(plan,name);
+ assert.equal(snapshot.length,1);
+ assert(removeExercise(plan,name,snapshot));
+ assert.deepEqual(plan.sets,{[other+"-0"]:{reps:12}});
+ assert(!plan.list.includes(name));
+ assert.equal(plan.targets[name],undefined);
+ assert.equal(setCount(plan,name),3);
+ assert(!removeExercise(plan,name,[]));
+ assert(expandPlan(plan,"addExercise",name));
+ assert(removeExercise(plan,name,[]));
+ plan.status="done";
+ assert(!removeExercise(plan,other,savedSeries(plan,other)));
+});

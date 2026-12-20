@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
-import {abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
@@ -200,6 +200,15 @@ function Gym({d,save}:{d:Data}&Action){
  const options=movements.filter(([name])=>!plan?.list.includes(name));
  const [editing,edit]=useState("");
  const status=(status:string)=>save({op:"status",tomorrow,status});
+ const remove=(name:string)=>{
+   if(!plan)return;
+   const expected=savedSeries(plan,name);
+   const warning=expected.length===0?"Podrás volver a agregarlo.":expected.length===1?
+     "Se eliminará la serie guardada de este ejercicio.":"Se eliminarán las "+expected.length+" series guardadas de este ejercicio.";
+   if(confirm("¿Quitar "+exerciseLabel(name)+" de la rutina de "+(tomorrow?"mañana":"hoy")+"?\n"+warning)){
+     save({op:"removeExercise",name,tomorrow,date:tomorrow?d.tomorrow:d.today,expected});
+   }
+ };
  const finish=()=>{
    const count=Object.keys(plan?.sets??{}).length;
    if(confirm("¿Finalizar el entrenamiento de hoy?\n"+(count===1?"1 serie guardada.":count+" series guardadas.")+" Solo se conservarán los datos guardados. Puedes volver a abrirlo hoy."))status("done");
@@ -237,7 +246,10 @@ function Gym({d,save}:{d:Data}&Action){
  <button onClick={async()=>{if(confirm("¿Deshacer esta serie?")&&await save({op:"set",name,index,undo:true}))closeEditor();}}>Deshacer serie</button>
  </div>}
  </div>;})}
+ <div className={s.row}>
  <button className={s.extra} onClick={()=>save({op:"addSet",name,tomorrow})}>+ Agregar serie</button>
+ <button className={s.removeExercise} disabled={!!editing} onClick={()=>remove(name)}>Quitar ejercicio</button>
+ </div>
  </article>;})}
  {!!options.length&&<form key={String(tomorrow)+options.length} className={s.row} onSubmit={e=>{
    e.preventDefault();save({op:"addExercise",tomorrow,name:new FormData(e.currentTarget).get("exercise")});
