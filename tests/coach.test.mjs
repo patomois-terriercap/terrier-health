@@ -126,3 +126,20 @@ test("voice workout persists exact plan and cannot overwrite existing work",()=>
  assert(trainedToday({runs:[{}]},false));
  assert(trainedToday(undefined,true));
 });
+import {abductor,ezCurl} from "../src/lib/coach.ts";
+test("weighted abductor and EZ curl keep separate histories in an active workout",()=>{
+ const plan=openWorkout(undefined,"09:55",45);
+ assert.equal(exerciseLabel(abductor),"ABDUCTOR · Abducción de cadera en máquina");
+ assert(bodyweight("Abducción de cadera"));
+ for(const [name,kg] of [[abductor,25],[ezCurl,15]]){
+  assert(expandPlan(plan,"addExercise",name));
+  assert(!expandPlan(plan,"addExercise",name));
+  assert(!bodyweight(name));
+  assert.equal(setCount(plan,name),3);
+  plan.sets[name+"-0"]={kg,reps:12};
+ }
+ assert.equal(priorSet([plan],abductor,0).kg,25);
+ assert.equal(priorSet([plan],ezCurl,0).kg,15);
+ assert.equal(priorSet([plan],"Abducción de cadera",0).kg,undefined);
+ assert.equal(priorSet([plan],"Curl de bíceps",0).kg,undefined);
+});
