@@ -201,11 +201,18 @@ function ExerciseImage({name}:{name:string}){
  const image=name===shoulderSwirl?"/gym-shoulder-swirl.webp":name===ezCurl?"/gym-ez.webp":name===abductor?"/gym-abductor.webp":name===ropePushdown?"/gym-triceps.webp":name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
  return <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={tile>=0?{backgroundImage:"url(/gym-core.webp)",backgroundSize:"200% 200%",backgroundPosition:(tile%2)*100+"% "+Math.floor(tile/2)*100+"%"}:name===goblet||name===inclinePress?{backgroundImage:"url(/gym-dumbbells.webp)",backgroundSize:"100% 200%",backgroundPosition:name===goblet?"center top":"center bottom"}:image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/>;
 }
-function Gym({d,save}:{d:Data}&Action){
- const runs=(d.runs??[]).filter(r=>r.date===d.today);
+function Gym({d,save:persist}:{d:Data}&Action){
+ const todayPlan=d.plans.find(t=>t.date===d.today)?.plan;
+ const [editingDate,selectDate]=useState("");
+ const [next,choose]=useState(!todayPlan&&!d.runs?.some(r=>r.date===d.today)&&d.plans.some(t=>t.date===d.tomorrow));
+ const tomorrow=!editingDate&&(todayPlan?.status==="done"||next);
+ const date=editingDate||(tomorrow?d.tomorrow:d.today);
+ const runs=(d.runs??[]).filter(r=>r.date===date);
  const [draft,setDraft]=useState<RunDraft>();
- const [tomorrow,choose]=useState(!runs.length&&!d.plans.some(t=>t.date===d.today)&&d.plans.some(t=>t.date===d.tomorrow)),[time,set]=useState("07:30"),[minutes,change]=useState(60);
- const plan=d.plans.find(t=>t.date===(tomorrow?d.tomorrow:d.today))?.plan;
+ const [time,set]=useState("07:30"),[minutes,change]=useState(60);
+ const original=d.plans.find(t=>t.date===date)?.plan;
+ const plan=editingDate&&original?.status==="done"?{...original,status:"planned" as const}:original;
+ const save:Save=payload=>persist(editingDate?{...payload,workoutDate:editingDate}:payload);
  const [sessions,setSessions]=useState<Session[]>([]);
  const [syncing,syncState]=useState(false),[syncError,syncFail]=useState("");
  const [revision,reload]=useState(0);
@@ -229,8 +236,7 @@ function Gym({d,save}:{d:Data}&Action){
    }catch{syncFail("No se pudo actualizar Fitbit. Se muestran los datos disponibles.");}
    finally{reload(v=>v+1);syncState(false);}
  }
- const todaySession=fitbitMatch(plan,sessions.filter(item=>item.date===d.today));
- const previous=d.plans.filter(t=>t.date<(tomorrow?d.tomorrow:d.today)).map(t=>t.plan);
+ const previous=d.plans.filter(t=>t.date<date).map(t=>t.plan);
  const options=movements.filter(([name])=>!plan?.list.includes(name));
  const [editing,edit]=useState("");
  const status=(status:string)=>save({op:"status",tomorrow,status});
@@ -239,19 +245,36 @@ function Gym({d,save}:{d:Data}&Action){
    const expected=savedSeries(plan,name);
    const warning=expected.length===0?"Podrás volver a agregarlo.":expected.length===1?
      "Se eliminará la serie guardada de este ejercicio.":"Se eliminarán las "+expected.length+" series guardadas de este ejercicio.";
-   if(confirm("¿Quitar "+exerciseLabel(name)+" de la rutina de "+(tomorrow?"mañana":"hoy")+"?\n"+warning)){
-     save({op:"removeExercise",name,tomorrow,date:tomorrow?d.tomorrow:d.today,expected});
+   if(confirm("¿Quitar "+exerciseLabel(name)+" de la rutina de "+(editingDate?stamp(date):tomorrow?"mañana":"hoy")+"?\n"+warning)){
+     save({op:"removeExercise",name,tomorrow,date,expected});
    }
  };
  const finish=()=>{
    const count=Object.keys(plan?.sets??{}).length;
    if(confirm("¿Finalizar el entrenamiento de hoy?\n"+workoutSummary(count,runs)+"."+" Solo se conservarán los datos guardados. Puedes volver a abrirlo hoy."))status("done").then(ok=>{if(ok)void syncFitbit();});
  };
- return <><div className={s.row}>{["Hoy","Mañana"].map((v,i)=><button key={v} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>
-
- <section><h2>{plan?.status==="done"?"Entrenamiento completado ✓":!tomorrow&&runs.length&&plan?.status!=="planned"?"Entrenamiento de hoy":plan?.status==="rest"?"Descanso":plan?plan.time+" · "+plan.minutes+" min":"Tu próxima rutina"}</h2>
- {!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,45,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
- {!tomorrow&&plan?.status!=="done"&&<Treadmill today={d.today} runs={runs} save={save} draft={draft} setDraft={setDraft}/>}
+ const locked=!!draft||!!editing;
+ const focusBuilder=()=>requestAnimationFrame(()=>document.getElementById("gym-builder")?.scrollIntoView({block:"start"}));
+ const startEditing=(day:string)=>{
+   if(!day||(day===d.today&&todayPlan?.status!=="done"))choose(false);
+   else selectDate(day);
+   focusBuilder();
+ };
+ const endEditing=()=>{
+   selectDate("");
+   requestAnimationFrame(()=>document.getElementById("gym-"+date)?.scrollIntoView({block:"start"}));
+ };
+ return <GymHistory d={d} sessions={sessions} save={persist} startEditing={startEditing}
+   locked={locked||!!editingDate} sync={syncFitbit} syncing={syncing} syncError={syncError}>
+ <section id="gym-builder" className={s.builder} key={date}>
+ <header><h2>{editingDate?"Editar workout · "+stamp(date):"Armar workout"}</h2>
+ {editingDate?<button disabled={locked} onClick={endEditing}>Terminar edición</button>:
+ todayPlan?.status==="done"?<b>Mañana · {stamp(date)}</b>:
+ <div className={s.switcher}>{["Hoy","Mañana"].map((v,i)=><button key={v} disabled={locked} aria-pressed={tomorrow===!!i} onClick={()=>choose(!!i)}>{v}</button>)}</div>}
+ </header>
+ {editingDate?<small>Los cambios se guardan al registrar cada serie o trote.</small>:plan?.status==="planned"?<b>{plan.time} · {plan.minutes} min previstos</b>:plan?.status==="rest"?<small>Descanso</small>:null}
+ {!editingDate&&!Object.keys(plan?.sets??{}).length&&plan?.status!=="done"&&<div className={s.row}><input aria-label="Hora" type="time" value={time} onChange={e=>set(e.target.value)}/><select aria-label="Duración" value={minutes} onChange={e=>change(+e.target.value)}>{[30,40,45,50,60].map(n=><option key={n} value={n}>{n} min</option>)}</select><button className={s.primary} onClick={()=>save({op:"plan",time,minutes,tomorrow})}>Preparar rutina</button><button onClick={()=>status("rest")}>Descanso</button></div>}
+ {!tomorrow&&plan?.status!=="done"&&<Treadmill today={date} runs={runs} save={save} draft={draft} setDraft={setDraft}/>}
  {plan?.status==="planned"&&<><p>{plan.guide??"5 min de entrada en calor · 3 series iniciales por ejercicio · 8–12 repeticiones orientativas · pausa entre series. Usa una carga cómoda y omite cualquier movimiento que cause molestias."}</p>
  {plan.list.map(name=>{
  const i=movements.findIndex(m=>m[0]===name),unloaded=bodyweight(name);
@@ -293,17 +316,13 @@ function Gym({d,save}:{d:Data}&Action){
  <select name="exercise" aria-label="Ejercicio adicional" defaultValue="" required><option disabled value="">Elegir ejercicio</option>
  {options.map(([name])=><option key={name} value={name}>{exerciseLabel(name)}</option>)}</select>
  <button>+ Agregar ejercicio</button></form>}
- {!tomorrow&&<button className={s.primary} onClick={finish} disabled={!!editing||!!draft}>Finalizar entrenamiento</button>
+ {!tomorrow&&!editingDate&&<button className={s.primary} onClick={finish} disabled={!!editing||!!draft}>Finalizar entrenamiento</button>
  }
  {!tomorrow&&draft&&<p>Guarda o cancela el trote antes de finalizar.</p>}
  {!tomorrow&&editing&&<p>Guarda o cancela la edición de la serie antes de finalizar.</p>}</>}
- {plan?.status==="done"&&<>
- <p>{todaySession?sessionText(todaySession):syncing?"Actualizando Fitbit…":sessions.some(item=>item.date===d.today)?"Elige la sesión de Fitbit en Progreso.":"Duración pendiente de Fitbit"}</p>
- {!tomorrow&&<button className={s.primary} onClick={()=>status("planned")}>Continuar o editar entrenamiento</button>}
- </>}</section>
- <header><h2>Progreso</h2><button onClick={syncFitbit} disabled={syncing}>{syncing?"Actualizando…":"Actualizar Fitbit"}</button></header>
- {syncError&&<p role="status">{syncError}</p>}
- <GymHistory d={d} sessions={sessions} save={save}/></>;
+ {editingDate&&<button disabled={locked} className={s.primary} onClick={endEditing}>Volver al detalle</button>}
+ </section>
+ </GymHistory>;
 }
 
 function sessionText(session:Session){
@@ -311,12 +330,21 @@ function sessionText(session:Session){
  const elapsed=[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(v=>String(v).padStart(2,"0")).join(":");
  return "Fitbit · "+clock(session.start)+" · "+elapsed+(session.elapsedOnly?" transcurrido":" activo");
 }
-function GymHistory({d,sessions,save}:{d:Data,sessions:Session[]}&Action){
+function GymHistory({d,sessions,save,startEditing,locked,sync,syncing,syncError,children}:{
+ d:Data,sessions:Session[],startEditing:(date:string)=>void,locked:boolean,
+ sync:()=>void,syncing:boolean,syncError:string,children:ReactNode
+}&Action){
  const [span,changeSpan]=useState(30);
  const dates=Array.from({length:span},(_,i)=>addDays(d.today,i-span+1));
  const days=gymDays(d.plans,d.runs??[],sessions,d.today).filter(day=>day.date>=dates[0]);
  const active=new Set(days.map(day=>day.date));
- const months=[...new Set(dates.map(date=>date.slice(0,7)))];
+ const removeWorkout=(date:string,plan:Plan|undefined,runs:Run[])=>{
+   const label=date.split("-").reverse().join("/");
+   const count=Object.keys(plan?.sets??{}).length;
+   if(confirm("¿Eliminar el workout del "+label+"?\nSe borrarán "+count+" series y "+runs.length+" tramos de trotadora de GYM. Se conservarán las lecturas de Fitbit y las comidas. Esta acción no se puede deshacer.")){
+     save({op:"deleteWorkout",workoutDate:date,plan:plan??null,runs:runs.map(({id,minutes,km,incline})=>({id,minutes,km,incline}))});
+   }
+ };
  const show=(date:string)=>{
    const node=document.getElementById("gym-"+date);
    if(node instanceof HTMLDetailsElement){
@@ -326,30 +354,29 @@ function GymHistory({d,sessions,save}:{d:Data,sessions:Session[]}&Action){
    }
  };
  return <>
- <section>
- <header><h3>{active.size} {active.size===1?"día activo":"días activos"}</h3>
+ <section className={s.compact}>
+ <header><h2>Calendario</h2>
+ <small>{active.size} {active.size===1?"día activo":"días activos"} · {stamp(dates[0])} – {stamp(d.today)}</small>
  <select aria-label="Período de actividad" value={span} onChange={e=>changeSpan(Number(e.target.value))}>
  {[7,30,60,90].map(n=><option key={n} value={n}>Últimos {n} días</option>)}</select></header>
- <div className={s.months}>{months.map(month=>{
-   const datesInMonth=dates.filter(date=>date.startsWith(month));
-   const start=new Date(datesInMonth[0]+"T12:00:00");
-   const offset=(start.getDay()+6)%7;
-   return <div key={month}>
-     <h4>{start.toLocaleDateString("es-CL",{month:"long",year:"numeric"})}</h4>
-     <div className={s.calendar}>
-     {["Lu","Ma","Mi","Ju","Vi","Sá","Do"].map(label=><small key={label}>{label}</small>)}
-     {datesInMonth.map((date,i)=>{
-       const day=Number(date.slice(-2)),label=date.split("-").reverse().join("/");
-       const style=i===0?{gridColumnStart:offset+1}:undefined;
-       const current=date===d.today?"date":undefined;
-       return active.has(date)?<button key={date} style={style} aria-current={current} aria-label={label+" con actividad"} onClick={()=>show(date)}>{day}</button>:
-        <span key={date} style={style} aria-current={current}>{day}</span>;
-     })}
-     </div>
+ <div className={s.calendar} data-span={span}>
+ {["Lu","Ma","Mi","Ju","Vi","Sá","Do"].map(w=><small className={s.weekday} key={w}>{w}</small>)}
+ {dates.map((date,i)=>{
+   const dt=new Date(date+"T12:00:00");
+   const label=date.split("-").reverse().join("/");
+   const current=date===d.today?"date":undefined;
+   const caption=i===0||dt.getDate()===1?dt.toLocaleDateString("es-CL",{month:"short"}).replace(".",""):["Do","Lu","Ma","Mi","Ju","Vi","Sá"][dt.getDay()];
+   return <div key={date} style={i===0?{"--first":(dt.getDay()+6)%7+1} as React.CSSProperties:undefined}><small>{caption}</small>
+     {active.has(date)?<button aria-current={current} aria-label={label+" con actividad"} title={label} onClick={()=>show(date)}>{dt.getDate()}</button>:
+      <span aria-current={current} title={label}>{dt.getDate()}</span>}
    </div>;
- })}</div>
- <small>{days.length?"Selecciona un día en verde para ver el entrenamiento.":"Sin actividad registrada en este período."}</small>
+ })}
+ </div>
  </section>
+ {children}
+ <header><h2>Detalle de workouts</h2><button onClick={sync} disabled={syncing}>{syncing?"Actualizando…":"Actualizar Fitbit"}</button></header>
+ {syncError&&<p role="status">{syncError}</p>}
+ {!days.length&&<p>Sin actividad registrada en este período.</p>}
  {days.map(({date,plan,runs,sessions})=>{
    const matched=fitbitMatch(plan,sessions);
    const count=Object.keys(plan?.sets??{}).length;
@@ -378,6 +405,15 @@ function GymHistory({d,sessions,save}:{d:Data,sessions:Session[]}&Action){
          </div>
        </div>;
      })}</div>
+     {(plan||runs.length>0)&&<div className={s.row}>
+       <button disabled={locked} onClick={()=>startEditing(date)}>Editar workout</button>
+       {date===d.today&&plan?.status==="done"&&<button disabled={locked} onClick={async()=>{
+         if(await save({op:"status",status:"planned",tomorrow:false})){
+           startEditing("");
+         }
+       }}>Continuar entrenamiento</button>}
+       <button disabled={locked} className={s.removeExercise} onClick={()=>removeWorkout(date,plan,runs)}>Eliminar workout</button>
+     </div>}
    </details>;
  })}</>;
 }
