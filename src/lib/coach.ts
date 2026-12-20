@@ -38,11 +38,14 @@ export function validRun(run:Run){
 export type Journal={runs?:Run[],date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export type Session={date:string,name:string,start:string,end:string,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
+export const abductor="Abducción de cadera en máquina";
+export const ezCurl="Curl de bíceps con barra larga (EZ)";
 export const legPress="Prensa de piernas";
 export const goblet="Sentadilla con mancuerna al pecho";
 export const inclinePress="Press inclinado con mancuernas";
 export const ropePushdown="Extensión de tríceps en polea alta con cuerda";
 const machines=new Map([
+ [abductor,"ABDUCTOR"],
  [legPress,"LEG PRESS"],
  [ropePushdown,"TRICEPS ROPE PUSHDOWN"],
  ["Remo sentado","LOW ROW"],
@@ -72,7 +75,9 @@ export const movements=[
  [legPress,"Piernas · Technogym","Apoya ambos pies en la plataforma y empuja con la espalda apoyada. Vuelve con control."],
  [ropePushdown,"Brazos · Tríceps","Mantén los codos junto al torso, extiende los brazos hacia abajo y vuelve con control."],
  [goblet,"Piernas","Sostén la mancuerna al pecho y baja con los talones apoyados."],
- [inclinePress,"Pecho","Con la espalda apoyada en el banco inclinado, empuja las mancuernas hacia arriba."]
+ [inclinePress,"Pecho","Con la espalda apoyada en el banco inclinado, empuja las mancuernas hacia arriba."],
+ [abductor,"Cadera · Technogym","Apoya la parte externa de los muslos en las almohadillas. Abre las piernas y vuelve con control."],
+ [ezCurl,"Bíceps · Barra Z","Mantén los codos junto al torso y baja la barra con control. Registra el peso total de la barra con los discos."]
 ];
 const unloaded = new Set(["Sentadilla al banco","Puente de glúteos","Elevación de talones","Flexión en pared","Bisagra de cadera","Abducción de cadera"]);
 export const bodyweight=(name:string)=>unloaded.has(name);
