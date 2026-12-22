@@ -74,6 +74,26 @@ function Plot({a,labels,color}:{a:(number|null|undefined)[],labels:string[],colo
  {a.map((v,i)=>v!=null&&<circle key={i} cx={x(i)} cy={y(v)} r={a.length<15?3:1.4} fill={color}><title>{labels[i]} · {fmt(v)}</title></circle>)}
  </svg><footer><span>{labels[0]}</span><span>{a.length>3&&labels[Math.floor(a.length/2)]}</span><span>{a.length>1&&labels.at(-1)}</span></footer></div>;
 }
+function TrackerBars({a,labels,color,display}:{a:(number|null|undefined)[],labels:string[],color:string,display:(v:number)=>string}){
+ const values=a.filter((v):v is number=>v!=null&&Number.isFinite(v));
+ if(!values.length)return <p>Sin lecturas</p>;
+ const mean=values.reduce((sum,v)=>sum+v,0)/values.length;
+ const max=Math.max(1,...values)*1.08;
+ const slot=300/a.length;
+ const width=Math.min(26,slot*.74);
+ const y=(v:number)=>77-70*v/max;
+ const meanLabel="Media · "+display(mean);
+ return <figure className={s.plot}>
+ <div aria-hidden="true"><span>{display(max)}</span><span>0</span></div>
+ <svg viewBox="0 0 300 84" preserveAspectRatio="none" role="img" aria-label={meanLabel}>
+ {[7,42,77].map(v=><path key={v} d={"M0 "+v+"H300"} stroke="currentColor" opacity=".13" strokeDasharray="3 3"/>)}
+ {a.map((v,i)=>v!=null&&Number.isFinite(v)&&<rect key={i} x={slot*(i+.5)-width/2} y={y(v)} width={width} height={Math.max(0,77-y(v))} rx={Math.min(2,width/2)} fill={color}><title>{labels[i]} · {display(v)}</title></rect>)}
+ <path d={"M0 "+y(mean)+"H300"} className={s.meanLine} vectorEffect="non-scaling-stroke"/>
+ </svg>
+ <footer><span>{labels[0]}</span><span>{a.length>3&&labels[Math.floor(a.length/2)]}</span><span>{a.length>1&&labels.at(-1)}</span></footer>
+ <figcaption className={s.meanLegend}>{meanLabel}</figcaption>
+ </figure>;
+}
 function Home({d,save}:{d:Data}&Action){
  const {day,report:r,prefs:p}=d;
  const details=[duration(day.sleep),fmt(day.hrv," ms")+" · "+fmt(day.pulse," lpm"),fmt(day.steps)+" / "+fmt(p.steps),fmt(day.food," / 5"),fmt(day.mood," / 5")];
@@ -155,13 +175,13 @@ function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Actio
  const avg=values.length?values.reduce((x,y)=>x+y)/values.length:undefined;
  const display=(v?:number)=>k==="sleep"&&v!=null?duration(Math.round(v)):fmt(v,["",""," lpm"," ms"," kcal"][i]);
  return <section key={k}><h3>{["Pasos","Sueño","Pulso en reposo","Variabilidad cardíaca","Gasto calórico"][i]}</h3><h2>{display(avg)}</h2><small>{n===1?"Hoy":"Promedio diario"} · {values.length}/{n}</small>
- <Plot a={a} labels={days.map(t=>stamp(t.date))} color={colors[i]}/>
+ <TrackerBars a={a} labels={days.map(t=>stamp(t.date))} color={colors[i]} display={display}/>
  <details><summary>Lecturas</summary>{days.slice().reverse().map(t=><header key={t.date}>{stamp(t.date)}<b>{display(t[k])}</b></header>)}</details></section>;})}
  <section><h3>Composición corporal</h3><small>Últimas 4 lecturas o período completo si hay más</small>
  {(["kg","fat","muscle"] as const).map((k,i)=>{
  const a=d.days.filter(t=>t[k]!=null).slice(-Math.max(4,days.filter(t=>t[k]!=null).length));
  return <div key={k}><header>{["Peso","Grasa","Músculo"][i]}<b>{fmt(a.at(-1)?.[k],i===1?" %":" kg")}</b></header>
- {a.length>0&&<Plot a={a.map(t=>t[k])} labels={a.map(t=>stamp(t.date))} color={colors[i]}/>}</div>;})}
+ {a.length>0&&<TrackerBars a={a.map(t=>t[k])} labels={a.map(t=>stamp(t.date))} color={colors[i]} display={v=>fmt(v,i===1?" %":" kg")}/>}</div>;})}
  <details><summary>Registrar hoy</summary><form onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;const b=Object.fromEntries([...new FormData(f)].filter(x=>x[1]).map(([k,v])=>[k,+v]));if(await save({op:"body",...b}))f.reset();}}>
  {["kg","fat","muscle"].map((k,i)=><input key={k} type="number" min=".1" step=".1" name={k} placeholder={["Peso kg","Grasa %","Músculo kg"][i]}/>)}<button>Guardar</button></form></details></section></div>
  <header><h2>Actividad física</h2><select aria-label="Actividad" value={kind} onChange={e=>filter(e.target.value)}><option value="">Todas</option>{Array.from(new Set(d.sessions.map(t=>t.name))).map(v=><option key={v}>{v}</option>)}</select></header>
