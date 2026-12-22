@@ -1,6 +1,6 @@
 "use client";
 import {useState,useEffect,type ReactNode} from "react";
-import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun,Drop} from "@phosphor-icons/react";
+import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun} from "@phosphor-icons/react";
 import {addDays} from "@/lib/dates";
 import {gymDays,exerciseGroups,fitbitMatch,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
@@ -76,7 +76,7 @@ function Plot({a,labels,color}:{a:(number|null|undefined)[],labels:string[],colo
 }
 function Home({d,save}:{d:Data}&Action){
  const {day,report:r,prefs:p}=d;
- const details=[duration(day.sleep),fmt(day.hrv," ms")+" · "+fmt(day.pulse," lpm"),fmt(day.steps)+" / "+fmt(p.steps),fmt(day.food," / 5"),fmt(day.mood," / 5"),fmt(day.water," ml")];
+ const details=[duration(day.sleep),fmt(day.hrv," ms")+" · "+fmt(day.pulse," lpm"),fmt(day.steps)+" / "+fmt(p.steps),fmt(day.food," / 5"),fmt(day.mood," / 5")];
  return <><div className={s.hero}>
  <div><small>HOY　 /　 {stamp(d.today)}　 ·　 SANTIAGO</small><h2>Cortex Wellbeing Score</h2>
  <div className={s.ring}><svg viewBox="0 0 240 240">
@@ -85,7 +85,7 @@ function Home({d,save}:{d:Data}&Action){
  return [false,true].map(fill=><circle key={i+String(fill)} r="101" cx="120" cy="120" fill="none" stroke={fill?colors[i]:"#36534f"} strokeWidth="15" pathLength="100" strokeDasharray={(part.weight-.9)*(fill?(part.value??0)/100:1)+" 100"} strokeDashoffset={-offset} transform="rotate(-90 120 120)"/>);
  })}</svg><div><strong>{r.total??"—"}</strong><span>de 100</span></div></div>
  <p>{r.coverage<100?"Provisional":"Hoy"} · {r.coverage}% de cobertura</p></div>
- <div>{r.parts.map((v,i)=><a key={v.label} href={["#tracker","#tracker","#tracker","#food","#checkin","#food"][i]} onClick={e=>{if(i===4){e.preventDefault();document.getElementById("checkin")?.scrollIntoView();}}}>
+ <div>{r.parts.map((v,i)=><a key={v.label} href={["#tracker","#tracker","#tracker","#food","#checkin"][i]} onClick={e=>{if(i===4){e.preventDefault();document.getElementById("checkin")?.scrollIntoView();}}}>
  <header><b>{v.label} <small>· {v.weight}%</small></b><b>{v.value??"—"}</b></header>
  <progress value={v.value??0} max={100} style={{accentColor:colors[i]}}/><span>{details[i]}</span></a>)}</div>
  </div>
@@ -99,7 +99,7 @@ function Home({d,save}:{d:Data}&Action){
  <a href="#gym">Ver GYM ↗</a></section>
  <section><h3>Mañana</h3><p>{d.next?.status==="planned"?d.next.time+" · "+d.next.minutes+" min":d.next?.status==="rest"?"Descanso":"¿Entrenas por la mañana?"}</p><a href="#gym">Abrir GYM ↗</a></section>
  </div>
- <details><summary>Cómo se calcula</summary><p>Índice personal de hábitos. Sueño, pasos y agua se comparan con tus metas hasta 100 puntos. Alimentación y bienestar usan tu valoración. La recuperación compara HRV y pulso en reposo con sus medianas previas (hasta 28 días, mínimo 5 registros por indicador). La referencia vale 85 y cada 1% de diferencia suma o resta un punto, en sentido inverso para el pulso. Se promedian los indicadores disponibles y se ajustan los pesos cuando faltan datos. El día en curso es parcial. No es una evaluación médica.</p></details></>;
+ <details><summary>Cómo se calcula</summary><p>Índice personal de hábitos. Sueño y pasos se comparan con tus metas hasta 100 puntos. Alimentación y bienestar usan tu valoración. La recuperación compara HRV y pulso en reposo con sus medianas previas (hasta 28 días, mínimo 5 registros por indicador). La referencia vale 85 y cada 1% de diferencia suma o resta un punto, en sentido inverso para el pulso. Se promedian los indicadores disponibles y se ajustan los pesos cuando faltan datos. El día en curso es parcial. No es una evaluación médica.</p></details></>;
 }
 function Rate({value,name,save}:{value?:number,name:string}&Action){
  return <div className={s.row}>{[1,2,3,4,5].map(v=><button aria-pressed={value===v} key={v} onClick={()=>save({op:"rating",key:name,value:v})}>{v}</button>)}</div>;
@@ -142,7 +142,7 @@ function Food({d,save}:{d:Data}&Action){
  {macros(m.nutrition)?<p><strong>{macros(m.nutrition)}</strong></p>:<p>Sin valores nutricionales. Puedes completar la porción o ingresar los valores en Editar.</p>}
  {m.workoutDate&&<a href="#gym">Entrenamiento · {m.workoutDate} · {summary.series} series</a>}
  <button onClick={()=>save({op:"deleteMeal",id:m.id})}>Eliminar</button></article>)}
- </section><div><section><Drop/><h3>Hidratación</h3><h2>{fmt(d.day.water," ml")}</h2><p>Meta diaria · {fmt(d.prefs.water," ml")}</p><div className={s.row}>{[250,500,-250].map(ml=><button key={ml} onClick={()=>save({op:"water",ml})}>{ml>0?"+":""}{ml} ml</button>)}</div></section>
+ </section><div>
  <section><h3>¿Cómo comiste hoy?</h3><p>De muy lejos a muy cerca de tu objetivo</p><Rate name="food" value={d.day.food} save={save}/></section></div></div>;
 }
 function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Action){
@@ -172,20 +172,75 @@ function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Actio
  {rest&&<b>HRV {fmt(rest.hrv," ms")} · SpO₂ (UTC) {fmt(rest.oxygen," %")} · Pulso {fmt(rest.pulse," lpm")} · Respiración {fmt(rest.resp," rpm")}</b>}</section></>;
 }
 function Activity({t,prev}:{t:Session,prev?:Session}){
- const [pulse,set]=useState<(number|null)[]>(),[error,fail]=useState(false);
- return <details onToggle={e=>{if(e.currentTarget.open&&!pulse)send({...t,op:"pulse"}).then(r=>r.json()).then(r=>set(r.pulse)).catch(()=>fail(true));}}>
- <summary>{stamp(t.date)} · {clock(t.start)}　{t.name}　{fmt(t.mins," min")}　{fmt(t.kcal," kcal")}</summary>
- <p>{clock(t.start)} – {clock(t.end)} · {fmt(t.km," km")} · {fmt(t.steps," pasos")} · {fmt(t.zone," min en zona")}</p>
- <b>Pulso medio {fmt(t.pulse," lpm")}</b>
- {pulse?<Plot a={pulse} labels={pulse.map((_,i)=>i+1+" min")} color="#19ac8a"/>:<p>{error?"Pulso no disponible":"Cargando pulso…"}</p>}
- {prev&&<p>Anterior · {stamp(prev.date)} · {fmt(prev.mins," min")} · {fmt(prev.kcal," kcal")} · {fmt(prev.pulse," lpm")}</p>}</details>;
+ const [pulse,setPulse]=useState<(number|null)[]>(),[loading,setLoading]=useState(false),[error,setError]=useState(false);
+ const tennis=/^(tenis|tennis)$/i.test(t.name.trim());
+ const metrics=[
+   ["Distancia",fmt(t.km," km"),t.km],["Pasos",fmt(t.steps),t.steps],
+   ["Pulso medio",fmt(t.pulse," lpm"),t.pulse],["Minutos en zona activa",fmt(t.zone),t.zone]
+ ] as const;
+ async function readPulse(){
+   if(loading||pulse)return;
+   setLoading(true);setError(false);
+   try{const result=await (await send({op:"pulse",date:t.date,start:t.start,end:t.end})).json();
+     if(!Array.isArray(result.pulse))throw Error();
+     setPulse(result.pulse);
+   }catch{setError(true);}finally{setLoading(false);}
+ }
+ const date=new Date(t.date+"T12:00:00").toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"long"});
+ const seconds=t.seconds??(t.mins==null?undefined:t.mins*60);
+ const time=seconds==null?"—":duration(Math.floor(seconds/60))+(seconds%60?" "+seconds%60+" s":"");
+ return <details className={s.activity} onToggle={e=>{if(e.currentTarget.open)void readPulse();}}>
+ <summary className={tennis?s.tennis:s.sport}>
+ <span className={s.activityDate}>{date} · {clock(t.start)} – {clock(t.end)}</span>
+ <strong className={s.activityName}>{t.name}</strong>
+ <span className={s.headMetrics}><span><small>{t.elapsedOnly?"Tiempo transcurrido":"Tiempo activo"}</small><b>{time}</b></span>
+ {t.kcal!=null&&<span><small>Energía</small><b>{fmt(t.kcal)} kcal</b></span>}</span>
+ <span className={s.disclosure} aria-hidden="true">⌄</span></summary>
+ <div className={s.activityBody}>
+ <dl className={s.activityMetrics}>{metrics.filter(([, ,v])=>v!=null).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+ <h3>Frecuencia cardíaca</h3>
+ {pulse?<SessionPulse values={pulse} start={t.start}/>:error?<p>Lecturas de pulso no disponibles. <button onClick={readPulse}>Reintentar</button></p>:<p>Cargando lecturas…</p>}
+ {prev&&<div className={s.compare}><h3>Comparación con la sesión anterior</h3>
+ <table><thead><tr><th>{t.name}</th><th>Esta sesión</th><th>{stamp(prev.date)}</th></tr></thead>
+ <tbody>{([["Duración",t.mins,prev.mins," min"],["Distancia",t.km,prev.km," km"],["Energía",t.kcal,prev.kcal," kcal"],["Pulso medio",t.pulse,prev.pulse," lpm"]] as const)
+ .filter(([,a,b])=>a!=null||b!=null).map(([label,a,b,unit])=><tr key={label}><th>{label}</th><td>{fmt(a,unit)}</td><td>{fmt(b,unit)}</td></tr>)}</tbody></table></div>}
+ </div></details>;
+}
+
+function SessionPulse({values,start}:{values:(number|null)[],start:string}){
+ const readings=values.filter((value):value is number=>value!=null&&Number.isFinite(value));
+ const [index,select]=useState(()=>Math.max(0,values.findIndex(v=>v!=null)));
+ if(!readings.length)return <p>Fitbit aún no tiene lecturas de pulso para esta sesión.</p>;
+ const low=Math.min(...readings),high=Math.max(...readings);
+ const bottom=Math.floor((low-1)/10)*10,top=Math.ceil((high+1)/10)*10;
+ const x=(minute:number)=>3+minute*994/Math.max(1,values.length-1);
+ const y=(v:number)=>8+112*(top-v)/(top-bottom);
+ const timeAt=(minute:number)=>clock(new Date(Date.parse(start)+minute*60000).toISOString());
+ const reading=values[index]==null?"Sin lectura":fmt(values[index]," lpm");
+ const path=values.map((v,i)=>v==null?"":(values[i-1]==null?"M":"L")+x(i)+" "+y(v)).join(" ");
+ return <div className={s.hrBox}>
+ <div className={s.pulseLegend}><span>Promedios por minuto</span><b>{fmt(low)}–{fmt(high)} lpm</b></div>
+ <div className={s.pulseGraph}><div><span>{top}</span><span>{(top+bottom)/2}</span><span>{bottom}</span></div>
+ <svg role="img" aria-label={"Frecuencia cardíaca por minuto, entre "+low+" y "+high+" lpm"} viewBox="0 0 1000 128" preserveAspectRatio="none"
+ onPointerDown={event=>{const bounds=event.currentTarget.getBoundingClientRect();const offset=(event.clientX-bounds.left)/bounds.width;
+   const nearest=Math.round(offset*(values.length-1));
+   select(Math.max(0,Math.min(values.length-1,nearest)));}}>
+ {[8,64,120].map(h=><path key={h} d={"M0 "+h+" H1000"} stroke="currentColor" opacity=".17" strokeDasharray="4 5"/>)}
+ <path d={path} fill="none" stroke="var(--green)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>
+ {values.map((v,i)=>v!=null&&values[i-1]==null&&values[i+1]==null?<circle key={i} cx={x(i)} cy={y(v)} r="3" fill="var(--green)"/>:null)}
+ <line x1={x(index)} x2={x(index)} y1="0" y2="128" stroke="currentColor" strokeDasharray="3 3"/>
+ </svg></div>
+ <div className={s.axis}><span>{timeAt(0)}</span><span>{timeAt(values.length-1)}</span></div>
+ <label className={s.pulseSlider}><output>{timeAt(index)} · {reading}</output>
+ <input aria-label="Explorar pulso por minuto" type="range" min="0" max={values.length-1} value={index} onChange={e=>select(+e.target.value)} /></label>
+ </div>;
 }
 function Settings({p,save}:{p:Prefs}&Action){
  const [v,set]=useState(p),[ok,done]=useState(false);
  return <section><h2>Chazz · Telegram</h2><p>Hora de Santiago. Las preguntas de gimnasio y peso se integran en los reportes.</p>
  <form onChange={()=>done(false)} onSubmit={async e=>{e.preventDefault();done(await save({op:"settings",p:v}));}}>
  {(["morning","evening","gym","weighing","meals","humor"] as const).map((k,i)=><label key={k}><input type="checkbox" checked={v[k]} onChange={()=>set({...v,[k]:!v[k]})}/> {["Resumen 08:30","Cierre 21:30","Gimnasio matinal","Pesaje semanal","Preguntar por comidas pendientes","Sarcasmo al confirmar una falta"][i]}</label>)}
- {(["breakfast","lunch","lead","sleep","steps","water"] as const).map((k,i)=><label key={k}>{["Desayuno","Almuerzo","Aviso previo (15, 30, 45 o 60 min)","Sueño (min)","Pasos","Agua (ml)"][i]}<input required type={i<2?"time":"number"} value={v[k]} onChange={e=>set({...v,[k]:i<2?e.target.value:+e.target.value})}/></label>)}
+ {(["breakfast","lunch","lead","sleep","steps"] as const).map((k,i)=><label key={k}>{["Desayuno","Almuerzo","Aviso previo (15, 30, 45 o 60 min)","Sueño (min)","Pasos"][i]}<input required type={i<2?"time":"number"} value={v[k]} onChange={e=>set({...v,[k]:i<2?e.target.value:+e.target.value})}/></label>)}
  <h3>Metas nutricionales diarias</h3><small>Usa 0 para dejar una meta sin definir.</small>
  {(["kcalGoal","proteinGoal"] as const).map((k,i)=><label key={k}>{i?"Proteína (g)":"Energía (kcal)"}<input type="number" min="0" max={i?2000:20000} step="any" value={v[k]??0} onFocus={e=>e.target.select()} onChange={e=>set({...v,[k]:+e.target.value})}/></label>)}
  <button className={s.primary}>{ok?"Guardado ✓":"Guardar ajustes"}</button></form></section>;

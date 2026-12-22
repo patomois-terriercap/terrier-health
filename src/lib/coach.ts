@@ -163,8 +163,8 @@ export function score(history:Day[],p:Prefs){
   const day=history.at(-1)!,prior=history.slice(-29,-1);
   const recovery=[relative(day.hrv,prior.map(d=>d.hrv),1),relative(day.pulse,prior.map(d=>d.pulse),-1)].filter((v):v is number=>v!==undefined);
   const ratio=(n:number|undefined,target:number)=>n===undefined?undefined:cap(n/target*100);
-  const values=[ratio(day.sleep,p.sleep),recovery.length?cap(recovery.reduce((a,b)=>a+b)/recovery.length):undefined,ratio(day.steps,p.steps),ratio(day.food,5),ratio(day.mood,5),ratio(day.water,p.water)];
-  const parts=["Sueño","Recuperación","Actividad","Alimentación","Bienestar","Hidratación"].map((label,i)=>({label,weight:[25,20,20,20,10,5][i],value:values[i]}));
+  const values=[ratio(day.sleep,p.sleep),recovery.length?cap(recovery.reduce((a,b)=>a+b)/recovery.length):undefined,ratio(day.steps,p.steps),ratio(day.food,5),ratio(day.mood,5)];
+  const parts=["Sueño","Recuperación","Actividad","Alimentación","Bienestar"].map((label,i)=>({label,weight:[25,20,20,25,10][i],value:values[i]}));
   const coverage=parts.reduce((s,x)=>s+(x.value===undefined?0:x.weight),0);
   return {parts,coverage,total:coverage?cap(parts.reduce((s,x)=>s+x.weight*(x.value??0),0)/coverage):null};
 }
