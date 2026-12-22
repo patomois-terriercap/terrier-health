@@ -12,6 +12,8 @@ test("missing vs zero and coverage",()=>{
  assert.equal(score([{sleep:450}],p).total,100);
  const a=Array(6).fill({sleep:450,pulse:65,hrv:25,steps:8000,food:5,mood:5,water:2000});
  assert.equal(score(a,p).total,97);
+ assert.deepEqual(score(a,p),score(a.map(day=>({...day,water:0})),p));
+ assert.equal(score(a,p).coverage,100);
 });
 test("rotation and duration",()=>{
  const a=workout("07:00",60);assert.equal(a.list.length,6);
