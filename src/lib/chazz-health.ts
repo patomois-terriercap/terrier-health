@@ -45,7 +45,7 @@ export function sleepGroups(values:Row[]){
     const start=Date.parse(String(interval.startTime)),end=Date.parse(String(interval.endTime));
     const stages=Array.isArray(summary.stagesSummary)?summary.stagesSummary.map(row):[];
     return [{start,end,timed:end>start,asleep,main:meta.mainSleep===true,nap:meta.nap===true,
-      awake:number(summary.minutesAwake),stages}];
+      awake:number(summary.minutesAwake),stages,sequence:Array.isArray(v.stages)?v.stages.map(row):[]}];
   });
   // Prefer a consolidated session over its constituent records. Never sum overlaps.
   sessions.sort((a,b)=>Number(b.timed)-Number(a.timed)||b.asleep-a.asleep||Number(b.main)-Number(a.main));
@@ -69,8 +69,54 @@ export function sleepGroups(values:Row[]){
   const naps=unique.filter(s=>!night.includes(s));
   return {night,naps,unique};
 }
-export function sleepLine(values:Row[],detail:boolean){
-  const {night,naps,unique}=sleepGroups(values);
+export type SleepPhase="deep"|"light"|"rem"|"awake";
+export type SleepSegment={phase:SleepPhase,start:number,end:number};
+export type SleepNight={
+  date:string;
+  asleep:number;
+  naps:number;
+  start?:number;
+  end?:number;
+  phases:Partial<Record<SleepPhase,number>>;
+  segments:SleepSegment[];
+};
+const phaseCodes=[["DEEP","deep"],["REM","rem"],["LIGHT","light"],["AWAKE","awake"]] as const;
+
+export function summarizeSleep(date:string,{night,naps}:ReturnType<typeof sleepGroups>):SleepNight|undefined{
+  if(!night.length&&!naps.length)return;
+  const timed=night.filter(session=>session.timed);
+  const phases:SleepNight["phases"]={};
+  const segments:SleepSegment[]=[];
+  for(const session of night){
+    const sequence=session.sequence.flatMap(value=>{
+      const phase=phaseCodes.find(([code])=>code===value.type)?.[1];
+      const start=Math.max(session.start,Date.parse(String(value.startTime)));
+      const end=Math.min(session.end,Date.parse(String(value.endTime)));
+      return phase&&end>start?[{phase,start,end}]:[];
+    }).sort((a,b)=>a.start-b.start);
+    const elapsed:SleepNight["phases"]={};
+    for(const block of sequence){
+      const start=Math.max(block.start,segments.at(-1)?.end??block.start);
+      if(block.end<=start)continue;
+      segments.push({...block,start});
+      elapsed[block.phase]=(elapsed[block.phase]??0)+(block.end-start)/60000;
+    }
+    for(const [code,phase] of phaseCodes){
+      const reported=session.stages.filter(value=>value.type===code)
+        .map(value=>number(value.minutes)).filter(value=>value!==null);
+      const fromSummary=reported.length?reported.reduce((a,b)=>a+b,0):undefined;
+      const minutes=(phase==="awake"?session.awake:undefined)??fromSummary??elapsed[phase];
+      if(minutes!==undefined)phases[phase]=(phases[phase]??0)+minutes;
+    }
+  }
+  return {
+    date,asleep:night.reduce((n,s)=>n+s.asleep,0),naps:naps.reduce((n,s)=>n+s.asleep,0),
+    start:timed[0]?.start,end:timed.at(-1)?.end,phases,segments
+  };
+}
+
+export function sleepLine(values:Row[],detail:boolean,groups=sleepGroups(values)){
+  const {night,naps,unique}=groups;
   const total=(list:typeof unique)=>list.reduce((n,s)=>n+s.asleep,0);
   const parts:string[]=[];
   if(night.length){
