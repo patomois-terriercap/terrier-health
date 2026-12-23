@@ -5,6 +5,8 @@ import {addDays} from "@/lib/dates";
 import {gymDays,exerciseGroups,fitbitMatch,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,type Nutrition,heartZones,type ZoneTimes,type ZoneThresholds,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 import {NutritionDashboard,NutritionConfig,type NutritionData} from "./nutrition-dashboard";
+import {SleepDashboard} from "./sleep-dashboard";
+import type {SleepNight} from "@/lib/chazz-health";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
 const colors=["#9781ed","#549ce8","#1ab98d","#ed985e","#df7fa2","#57c5d8"];
@@ -12,7 +14,7 @@ const stamp=(d:string)=>d.split("-").reverse().slice(0,2).join("/");
 const fmt=(n?:number|null,u="")=>n==null?"—":n.toLocaleString("es-CL",{maximumFractionDigits:1})+u;
 const duration=(n?:number)=>n==null?"—":Math.floor(n/60)+" h "+n%60+" min";
 const clock=(v:string)=>new Date(v).toLocaleTimeString("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit"});
-type Data=NutritionData&{trained?:boolean,runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
+type Data=NutritionData&{trained?:boolean,runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],sleepHistory?:SleepNight[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
 async function send(payload:object){
  const file=payload instanceof File;
  const res=await fetch("/api/wellness",{method:"POST",headers:file?{"Content-Type":"application/pdf","x-name":encodeURIComponent(payload.name),"x-date":new Date().toLocaleDateString("sv-SE",{timeZone:"America/Santiago"})}:{"Content-Type":"application/json"},body:file?payload:JSON.stringify(payload)});
@@ -143,9 +145,9 @@ function Rate({value,name,save}:{value?:number,name:string}&Action){
 }
 function macros(n?:Nutrition){return nutrients.filter(k=>n?.[k]!=null).map(k=>String(n![k])).join(" · ");}
 function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Action){
- const [kind,filter]=useState(""),[night,pick]=useState("");
+ const [kind,filter]=useState("");
  const days=d.days.slice(-n),sessions=d.sessions.filter(t=>!kind||t.name===kind);
- const nights=days.filter(t=>t.sleepDetail).reverse(),rest=nights.find(t=>t.date===night)??nights[0];
+ const lastDay=days.at(-1);
  return <><div className={s.row}>{[1,7,30,60,90,180].map(v=><button key={v} aria-pressed={n===v} onClick={()=>range(v)}>{v===1?"Hoy":v+"d"}</button>)}</div>
  <div className={s.grid}>{(["steps","sleep","pulse","hrv","kcal"] as const).map((k,i)=>{
  const a=days.map(t=>t[k]),values=a.filter(isReading);
@@ -172,9 +174,7 @@ function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Actio
  <header><h2>Actividad física</h2><select aria-label="Actividad" value={kind} onChange={e=>filter(e.target.value)}><option value="">Todas</option>{Array.from(new Set(d.sessions.map(t=>t.name))).map(v=><option key={v}>{v}</option>)}</select></header>
  <p>{sessions.length} sesiones · {duration(sessions.reduce((a,t)=>a+(t.mins??0),0))}</p>
  {sessions.map((t,i)=><Activity key={t.start+i} t={t} prev={sessions.slice(i+1).find(x=>x.name===t.name)}/>)}
- <section><header><h2>Sueño y recuperación</h2><select aria-label="Noche" value={rest?.date??""} onChange={e=>pick(e.target.value)}>{nights.map(t=><option key={t.date} value={t.date}>{stamp(t.date)}</option>)}</select></header>
- <p style={{whiteSpace:"pre-line"}}>{rest?.sleepDetail??"Sin registros de sueño"}</p>
- {rest&&<b>HRV {fmt(rest.hrv," ms")} · SpO₂ (UTC) {fmt(rest.oxygen," %")} · Pulso {fmt(rest.pulse," lpm")} · Respiración {fmt(rest.resp," rpm")}</b>}</section></>;
+ {lastDay&&<SleepDashboard today={lastDay.date} nights={d.sleepHistory??[]} recovery={d.days}/>}</>;
 }
 const zoneLabels=["Leve","Moderada","Vigorosa","Máxima"];
 const zoneColors=["var(--zone-light)","var(--zone-moderate)","var(--zone-vigorous)","var(--zone-peak)"];
