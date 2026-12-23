@@ -1,12 +1,13 @@
+import {goalsOn,nutritionScore,type GoalVersion} from "./nutrition.ts";
 export const preferences = {
   morning:true, evening:true, gym:true, weighing:true, meals:true, humor:true,
   breakfast:"10:30", lunch:"15:00", lead:30, steps:8000, sleep:450, water:2000,kcalGoal:0,proteinGoal:0
 };
 export type Prefs=typeof preferences;
 export const slots=["Desayuno","Almuerzo","Cena","Colación","Postentrenamiento"];
-export const nutrients=["kcal","protein","carbs","fat"] as const;
+export const nutrients=["kcal","protein","carbs","fat","saturatedFat","fiber"] as const;
 export type Nutrition=Partial<Record<typeof nutrients[number],number>>;
-export type Meal={id:string,slot:string,text:string,estimated:boolean,nutrition?:Nutrition,workoutDate?:string};
+export type Meal={id:string,slot:string,text:string,estimated:boolean,nutrition?:Nutrition,workoutDate?:string,confidence?:"high"|"medium"|"low",source?:"photo"|"voice"|"text"|"manual",assumption?:string};
 export function mealSummary(meals:Meal[],plan?:Plan){
  const totals:Nutrition={},counts:Nutrition={};
  for(const meal of meals)for(const key of nutrients){
@@ -35,7 +36,7 @@ export function validRun(run:Run){
  return [run.minutes,run.km,run.incline].every(Number.isFinite)
    &&averageSpeed(run.minutes,run.km)!==null&&run.minutes<=1440&&run.incline>=-100&&run.incline<=100;
 }
-export type Journal={runs?:Run[],date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
+export type Journal={runs?:Run[],date:string, nutritionClosed?:boolean, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
 export const heartZones=["light","moderate","vigorous","peak"] as const;
 export type ZoneTimes=Partial<Record<(typeof heartZones)[number],number>>;
@@ -162,11 +163,13 @@ function relative(n:number|undefined,baseline:(number|undefined)[],sign:number){
   const median=a[Math.floor(a.length/2)];
   return cap(85+sign*100*(n/median-1));
 }
-export function score(history:Day[],p:Prefs){
+export function score(history:Day[],p:Prefs,versions:GoalVersion[]=[],today?:string){
   const day=history.at(-1)!,prior=history.slice(-29,-1);
   const recovery=[relative(day.hrv,prior.map(d=>d.hrv),1),relative(day.pulse,prior.map(d=>d.pulse),-1)].filter((v):v is number=>v!==undefined);
   const ratio=(n:number|undefined,target:number)=>n===undefined?undefined:cap(n/target*100);
-  const values=[ratio(day.sleep,p.sleep),recovery.length?cap(recovery.reduce((a,b)=>a+b)/recovery.length):undefined,ratio(day.steps,p.steps),ratio(day.food,5),ratio(day.mood,5)];
+  const version=goalsOn(day.date,versions);
+  const foodValue=version?(day.nutritionClosed||day.date===today?nutritionScore(day.meals??[],version,!!day.nutritionClosed)?.total:undefined):ratio(day.food,5);
+  const values=[ratio(day.sleep,p.sleep),recovery.length?cap(recovery.reduce((a,b)=>a+b)/recovery.length):undefined,ratio(day.steps,p.steps),foodValue,ratio(day.mood,5)];
   const parts=["Sueño","Recuperación","Actividad","Alimentación","Bienestar"].map((label,i)=>({label,weight:[25,20,20,25,10][i],value:values[i]}));
   const coverage=parts.reduce((s,x)=>s+(x.value===undefined?0:x.weight),0);
   return {parts,coverage,total:coverage?cap(parts.reduce((s,x)=>s+x.weight*(x.value??0),0)/coverage):null};
@@ -182,7 +185,7 @@ export function openWorkout(existing:Plan|undefined,time:string,minutes:number,l
 
 // Only unfilled Telegram entries are eligible. Manual edits take precedence.
 export function pendingNutrition(day?:Journal){
- return (day?.meals??[]).filter(m=>/^tg-[0-9]+$/.test(m.id)&&!m.estimated&&
+ return (day?.meals??[]).filter(m=>/^tg-[0-9]+$/.test(m.id)&&!m.source&&!m.estimated&&
    !nutrients.some(k=>m.nutrition?.[k]!=null)).map(({id,text})=>({id,text}));
 }
 export function fillNutrition(day:Journal,id:string,text:string,values:Nutrition){
@@ -255,6 +258,7 @@ export function servingEstimate(text:string):Nutrition|undefined{
  const words:Record<string,number>={un:1,una:1,uno:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6};
  const normalized=text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
    .replace(/-/g," ").replace(/\s+/g," ").trim().replace(/[.!]+$/,"");
+ const legacyNutrients=["kcal","protein","carbs","fat"] as const;
  const total={kcal:0,protein:0,carbs:0,fat:0};
  for(const item of normalized.split(/\s*(?:,|\+|\by\b|\band\b)\s*/)){
    const match=/^(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis) (.+)$/.exec(item);
@@ -263,9 +267,9 @@ export function servingEstimate(text:string):Nutrition|undefined{
    const portion=portions.find(([pattern])=>pattern.test(match[2]));
    // Never present a partial plate as a whole meal.
    if(!portion||qty<1||qty>12)return;
-   nutrients.forEach((key,i)=>{total[key]+=qty*Number(portion[i+1]);});
+   legacyNutrients.forEach((key,i)=>{total[key]+=qty*Number(portion[i+1]);});
  }
- for(const key of nutrients)total[key]=Math.round(total[key]*10)/10;
+ for(const key of legacyNutrients)total[key]=Math.round(total[key]*10)/10;
  return total;
 }
 
