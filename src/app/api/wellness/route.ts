@@ -5,8 +5,9 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {withoutWorkout,pendingNutrition,fillNutrition,mergeMissingNutrition,type Meal,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs,type Day} from "@/lib/coach";
+import {gymDays,type Run,withoutWorkout,pendingNutrition,fillNutrition,mergeMissingNutrition,type Meal,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs,type Day} from "@/lib/coach";
 import {gymSessions,tracker,todayCL,pulseSeries,sessionZoneThresholds} from "@/lib/tracker";
+import {defaultMotionGoal,motionGoals,motionSummary} from "@/lib/motion";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
 function check(ok:unknown):asserts ok{if(!ok)throw new Invalid();}
@@ -160,10 +161,28 @@ export async function POST(req:Request){
     return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p,v,today).total}))});
   }
   if(op==="gymSessions")return reply({sessions:await gymSessions(db,addDays(today,-89),today)});
-  if(op==="gym"){
-    const records=(await days.where("gymDate","<=",tomorrow).orderBy("gymDate","desc").limit(91).get()).docs.map(d=>({date:d.id,plan:d.get("plan"),runs:d.get("runs")}));
-    return reply({plans:records.filter(r=>r.plan).map(({date,plan})=>({date,plan})),
-      runs:records.flatMap(r=>(r.runs??[]).map((run:object)=>({...run,date:r.date}))),today,tomorrow});
+  if(op==="saveMotionGoal"){
+    check(motionGoals.includes(b.hours));
+    await db.doc("wellness_config/motion").set({hours:b.hours},{merge:true});
+    return reply({ok:true});
+  }
+  if(op==="gym"||op==="activityCalendar"){
+    const calendar=op==="activityCalendar";
+    if(calendar)check([7,30,60,90].includes(b.n));
+    const start=addDays(today,calendar?1-b.n:-89);
+    const query=days.where("gymDate","<=",calendar?today:tomorrow).orderBy("gymDate","desc");
+    const log=calendar?query.where("gymDate",">=",start):query.limit(91);
+    const [history,activity,goal]=await Promise.all([
+      log.get(),
+      calendar?gymSessions(db,start,today):Promise.resolve([]),
+      calendar?Promise.resolve(undefined):db.doc("wellness_config/motion").get(),
+    ]);
+    const entries=history.docs.map(d=>({date:d.id,plan:d.get("plan") as Plan|undefined,runs:d.get("runs") as Run[]|undefined}));
+    const plans=entries.flatMap(({date,plan})=>plan?[{date,plan}]:[]);
+    const runs=entries.flatMap(r=>(r.runs??[]).map(run=>({...run,date:r.date})));
+    if(calendar)return reply({today,activity:motionSummary(gymDays(plans,runs,activity,today))});
+    const hours=goal?.get("hours");
+    return reply({plans,runs,today,tomorrow,motionGoal:motionGoals.includes(hours)?hours:defaultMotionGoal});
   }
   if(op==="check"){
     const [d,next,activity]=await Promise.all([days.doc(today).get(),days.doc(tomorrow).get(),db.doc("health_history/exercise/days/"+today).get()]);

@@ -2,19 +2,21 @@
 import {useState,useEffect,useId,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun} from "@phosphor-icons/react";
 import {addDays} from "@/lib/dates";
-import {gymDays,exerciseGroups,fitbitMatch,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,type Nutrition,heartZones,type ZoneTimes,type ZoneThresholds,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {gymDays,exerciseGroups,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,type Nutrition,heartZones,type ZoneTimes,type ZoneThresholds,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
 import {NutritionDashboard,NutritionConfig,type NutritionData} from "./nutrition-dashboard";
 import {SleepDashboard} from "./sleep-dashboard";
 import type {SleepNight} from "@/lib/chazz-health";
-const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
+import {ActivityCalendar,MotionWeekly} from "./motion-overview";
+import {defaultMotionGoal,hasRoutine,motionMatch,motionSummary,motionTime,sessionSeconds} from "@/lib/motion";
+const tabs=["Bienestar","Tracker","Motion","Alimentación","Exámenes","Alertas","Config"];
+const tabLinks=["home","tracker","motion","food","exams","alerts","config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
 const colors=["#9781ed","#549ce8","#1ab98d","#ed985e","#df7fa2","#57c5d8"];
 const stamp=(d:string)=>d.split("-").reverse().slice(0,2).join("/");
 const fmt=(n?:number|null,u="")=>n==null?"—":n.toLocaleString("es-CL",{maximumFractionDigits:1})+u;
 const duration=(n?:number)=>n==null?"—":Math.floor(n/60)+" h "+n%60+" min";
-const clock=(v:string)=>new Date(v).toLocaleTimeString("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit"});
-type Data=NutritionData&{trained?:boolean,runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],sleepHistory?:SleepNight[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
+type Data=NutritionData&{trained?:boolean,runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],sleepHistory?:SleepNight[],motionGoal?:number,prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
 async function send(payload:object){
  const file=payload instanceof File;
  const res=await fetch("/api/wellness",{method:"POST",headers:file?{"Content-Type":"application/pdf","x-name":encodeURIComponent(payload.name),"x-date":new Date().toLocaleDateString("sv-SE",{timeZone:"America/Santiago"})}:{"Content-Type":"application/json"},body:file?payload:JSON.stringify(payload)});
@@ -25,10 +27,16 @@ type Save=(b:object)=>Promise<boolean>;
 type Action={save:Save};
 export default function Dashboard({children}:{children:ReactNode}){
  const [tab,go]=useState(0),[dark,theme]=useState(false),[n,range]=useState(7),[version,refresh]=useState(0),[foodDate,setFoodDate]=useState("");
+ const [motionDate,setMotionDate]=useState("");
  const [data,load]=useState<Data>(),[error,warn]=useState(""),[busy,wait]=useState(false);
  const key=tab+"-"+n+(tab===3?"-"+foodDate:"");
  useEffect(()=>{
-   const update=()=>{const i=["home","tracker","gym","food","exams","alerts","config"].indexOf(location.hash.slice(1));go(i<0?0:i);};
+   const update=()=>{
+     const [path,date]=location.hash.slice(1).split("/");
+     const i=tabLinks.indexOf(path==="gym"?"motion":path);
+     setMotionDate(i===2&&/^\d{4}-\d{2}-\d{2}$/.test(date??"")?date:"");
+     go(i<0?0:i);
+   };
    queueMicrotask(()=>{update();theme(localStorage.getItem("health-mode")==="dark");});
    addEventListener("hashchange",update);return()=>removeEventListener("hashchange",update);
  },[]);
@@ -56,11 +64,11 @@ export default function Dashboard({children}:{children:ReactNode}){
  <div className={s.inner}>
  <header><div><small>C O R T E X　 /　 H E A L T H</small><h1>{tabs[tab]}</h1></div>
  <button aria-label="Cambiar tema" onClick={()=>{localStorage.setItem("health-mode",dark?"light":"dark");theme(!dark);}}>{dark?<Sun/>:<Moon/>}</button></header>
- <nav>{tabs.map((label,i)=>{const Icon=icons[i];return <a href={"#"+["home","tracker","gym","food","exams","alerts","config"][i]} aria-current={i===tab?"page":undefined} key={label} onClick={()=>warn("")}><Icon/>{label}</a>;})}</nav>
+ <nav>{tabs.map((label,i)=>{const Icon=icons[i];return <a href={"#"+tabLinks[i]} aria-current={i===tab?"page":undefined} key={label} onClick={()=>warn("")}><Icon/>{label}</a>;})}</nav>
  {error&&<div role="alert">{error} <button onClick={()=>{warn("");refresh(v=>v+1);}}>Recargar</button></div>}
  <fieldset disabled={busy} key={key}>
  {tab===6?<div className={s.config}><NutritionConfig send={send}/>{children}</div>:!ready?!error&&<p>Consultando Firestore…</p>:
- tab===0?<Home d={data} save={save}/>:tab===1?<Tracker d={data} n={n} range={range} save={save}/>:tab===2?<Gym key={data.today} d={data} save={save}/>:tab===3?<NutritionDashboard d={data} save={save} chooseDate={setFoodDate}/>:tab===4?<Exams d={data} save={save}/>:<Settings p={data.prefs} save={save}/>}
+ tab===0?<Home d={data} save={save}/>:tab===1?<Tracker d={data} n={n} range={range} save={save}/>:tab===2?<Gym key={data.today} d={data} dateFilter={motionDate} save={save}/>:tab===3?<NutritionDashboard d={data} save={save} chooseDate={setFoodDate}/>:tab===4?<Exams d={data} save={save}/>:<Settings p={data.prefs} save={save}/>}
  </fieldset>
  </div></main>;
 }
@@ -135,8 +143,8 @@ function Home({d,save}:{d:Data}&Action){
  <p>{day.plan?.status==="done"?"Completado ✓":day.plan?.status==="planned"?"Rutina abierta · "+day.plan.minutes+" min":d.trained?"Actividad registrada ✓":"Sin entrenamiento registrado"}</p>
  {day.plan&&<p>{Object.keys(day.plan.sets).length} series registradas</p>}
  {!!day.runs?.length&&<p>Trotadora · {numberCL(day.runs.reduce((n,r)=>n+r.minutes,0))} min · {numberCL(day.runs.reduce((n,r)=>n+r.km,0))} km</p>}
- <a href="#gym">Ver GYM ↗</a></section>
- <section><h3>Mañana</h3><p>{d.next?.status==="planned"?d.next.time+" · "+d.next.minutes+" min":d.next?.status==="rest"?"Descanso":"¿Entrenas por la mañana?"}</p><a href="#gym">Abrir GYM ↗</a></section>
+ <a href="#motion">Ver Motion ↗</a></section>
+ <section><h3>Mañana</h3><p>{d.next?.status==="planned"?d.next.time+" · "+d.next.minutes+" min":d.next?.status==="rest"?"Descanso":"¿Entrenas por la mañana?"}</p><a href="#motion">Abrir Motion ↗</a></section>
  </div>
  <details><summary>Cómo se calcula</summary><p>Índice personal de hábitos. Sueño y pasos se comparan con tus metas hasta 100 puntos. Alimentación usa el Nutrition Score con metas vigentes; antes de su activación conserva tu valoración histórica. Bienestar usa tu valoración. La recuperación compara HRV y pulso en reposo con sus medianas previas (hasta 28 días, mínimo 5 registros por indicador). La referencia vale 85 y cada 1% de diferencia suma o resta un punto, en sentido inverso para el pulso. Se promedian los indicadores disponibles y se ajustan los pesos cuando faltan datos. El día en curso es parcial. No es una evaluación médica.</p></details></>;
 }
@@ -145,8 +153,7 @@ function Rate({value,name,save}:{value?:number,name:string}&Action){
 }
 function macros(n?:Nutrition){return nutrients.filter(k=>n?.[k]!=null).map(k=>String(n![k])).join(" · ");}
 function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Action){
- const [kind,filter]=useState("");
- const days=d.days.slice(-n),sessions=d.sessions.filter(t=>!kind||t.name===kind);
+ const days=d.days.slice(-n);
  const lastDay=days.at(-1);
  return <><div className={s.row}>{[1,7,30,60,90,180].map(v=><button key={v} aria-pressed={n===v} onClick={()=>range(v)}>{v===1?"Hoy":v+"d"}</button>)}</div>
  <div className={s.grid}>{(["steps","sleep","pulse","hrv","kcal"] as const).map((k,i)=>{
@@ -171,9 +178,7 @@ function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Actio
  mean={a.length>1?trackerMean(a.map(t=>t[k]).filter(isReading)):undefined} minStep={.5}/>}</div>;})}
  <details><summary>Registrar hoy</summary><form onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;const b=Object.fromEntries([...new FormData(f)].filter(x=>x[1]).map(([k,v])=>[k,+v]));if(await save({op:"body",...b}))f.reset();}}>
  {["kg","fat","muscle"].map((k,i)=><input key={k} type="number" min=".1" step=".1" name={k} placeholder={["Peso kg","Grasa %","Músculo kg"][i]}/>)}<button>Guardar</button></form></details></section></div>
- <header><h2>Actividad física</h2><select aria-label="Actividad" value={kind} onChange={e=>filter(e.target.value)}><option value="">Todas</option>{Array.from(new Set(d.sessions.map(t=>t.name))).map(v=><option key={v}>{v}</option>)}</select></header>
- <p>{sessions.length} sesiones · {duration(sessions.reduce((a,t)=>a+(t.mins??0),0))}</p>
- {sessions.map((t,i)=><Activity key={t.start+i} t={t} prev={sessions.slice(i+1).find(x=>x.name===t.name)}/>)}
+ {lastDay&&<ActivityCalendar today={lastDay.date} send={send}/>}
  {lastDay&&<SleepDashboard today={lastDay.date} nights={d.sleepHistory??[]} recovery={d.days}/>}</>;
 }
 const zoneLabels=["Leve","Moderada","Vigorosa","Máxima"];
@@ -182,20 +187,40 @@ const zoneIndex=(bpm:number,thresholds:ZoneThresholds)=>thresholds.filter(limit=
 const activityClock=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 type ActivityPulse={pulse:(number|null)[],thresholds?:ZoneThresholds};
 
-function Activity({t,prev}:{t:Session,prev?:Session}){
- const [data,setData]=useState<ActivityPulse>(),[loading,setLoading]=useState(false),[error,setError]=useState(false);
- async function readPulse(){
-   if(loading||data)return;
-   setLoading(true);setError(false);
-   try{
-     const result:ActivityPulse=await (await send({op:"pulse",date:t.date,start:t.start,end:t.end})).json();
+function WorkoutCard({t,prev,title,date,source,note,id,initialOpen=false,children}:{
+ t?:Session,prev?:Session,title:string,date:string,source:string,note?:string,id?:string,initialOpen?:boolean,children?:ReactNode
+}){
+ const [visited,visit]=useState(initialOpen);
+ const label=new Date(date+"T12:00:00").toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"}).replaceAll(".","");
+ const seconds=t?sessionSeconds(t):0;
+ const time=seconds?motionTime(seconds-seconds%60)+(seconds%60?" "+seconds%60+" s":""):"—";
+ return <details id={id} className={s.activity} open={initialOpen||undefined}
+ onToggle={event=>{if(event.currentTarget.open)visit(true);}}>
+ <summary>
+ <span className={s.activityTitle}><strong className={s.activityName}>{title}</strong>
+ <span className={s.activityDate}><span>{label}</span>
+ {t&&<span>· {activityClock.format(new Date(t.start))}–{activityClock.format(new Date(t.end))}</span>}
+ <span>· {source}</span>{note&&<span>· {note}</span>}</span></span>
+ <span className={s.headMetrics}>
+ {t&&<span><small>Duración</small><b>{time}</b></span>}
+ {t?.kcal!=null&&<span><small>Calorías</small><b>{fmt(t.kcal," kcal")}</b></span>}</span>
+ <span className={s.disclosure} aria-hidden="true"/></summary>
+ <div className={s.activityBody}>
+ {t&&visited&&<FitbitReading key={t.start} t={t} prev={prev}/>}
+ {children}
+ </div></details>;
+}
+
+function FitbitReading({t,prev}:{t:Session,prev?:Session}){
+ const [data,setData]=useState<ActivityPulse>(),[attempt,retry]=useState(0),[error,setError]=useState(false);
+ useEffect(()=>{
+   let active=true;
+   send({op:"pulse",date:t.date,start:t.start,end:t.end}).then(r=>r.json()).then((result:ActivityPulse)=>{
      if(!Array.isArray(result.pulse))throw Error();
-     setData(result);
-   }catch{setError(true);}finally{setLoading(false);}
- }
- const date=new Date(t.date+"T12:00:00").toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"}).replaceAll(".","");
- const seconds=t.seconds??(t.mins==null?undefined:t.mins*60);
- const time=seconds==null?"—":duration(Math.floor(seconds/60))+(seconds%60?" "+seconds%60+" s":"");
+     if(active)setData(result);
+   }).catch(()=>{if(active)setError(true);});
+   return ()=>{active=false;};
+ },[t.date,t.start,t.end,attempt]);
  const metrics=[
    ["Calorías",fmt(t.kcal," kcal")],["Distancia",fmt(t.km," km")],
    ["Pasos",fmt(t.steps)],["Carga cardiovascular","Sin dato de sesión"],
@@ -211,17 +236,10 @@ function Activity({t,prev}:{t:Session,prev?:Session}){
    });
    times={light:totals[0],moderate:totals[1],vigorous:totals[2],peak:totals[3]};
  }
- return <details className={s.activity} onToggle={e=>{if(e.currentTarget.open)void readPulse();}}>
- <summary>
- <span className={s.activityTitle}><strong className={s.activityName}>{t.name}</strong>
- <span className={s.activityDate}><span>{date}</span><span>· {activityClock.format(new Date(t.start))}–{activityClock.format(new Date(t.end))}</span><span>· Fitbit</span></span></span>
- <span className={s.headMetrics}><span><small>Duración</small><b>{time}</b></span>
- {t.kcal!=null&&<span><small>Calorías</small><b>{fmt(t.kcal," kcal")}</b></span>}</span>
- <span className={s.disclosure} aria-hidden="true"/></summary>
- <div className={s.activityBody}>
+ return <div className={s.fitbitReading}>
  <div className={s.pulseLegend}><h3>Pulso en el tiempo</h3>
  {t.pulse!=null&&<span><b>{fmt(t.pulse)}</b> lpm promedio</span>}</div>
- {data?<SessionPulse values={data.pulse} start={t.start} thresholds={thresholds}/>:error?<p>Lecturas de pulso no disponibles. <button onClick={readPulse}>Reintentar</button></p>:<p>Cargando lecturas…</p>}
+ {data?<SessionPulse values={data.pulse} start={t.start} thresholds={thresholds}/>:error?<p>Lecturas de pulso no disponibles. <button type="button" onClick={()=>{setError(false);retry(value=>value+1);}}>Reintentar</button></p>:<p>Cargando lecturas…</p>}
  <div className={s.activityZones}><h3>Tiempo en cada zona</h3>
  {times?<ZoneBreakdown times={times} estimated={Boolean(estimated)}/>:data||error?<p>Sin datos de zonas para esta sesión.</p>:<p>Cargando zonas…</p>}</div>
  <dl className={s.activityMetrics}>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
@@ -231,7 +249,7 @@ function Activity({t,prev}:{t:Session,prev?:Session}){
  <table><thead><tr><th>{t.name}</th><th>Esta sesión</th><th>{stamp(prev.date)}</th></tr></thead>
  <tbody>{([["Duración",t.mins,prev.mins," min"],["Distancia",t.km,prev.km," km"],["Energía",t.kcal,prev.kcal," kcal"],["Pulso medio",t.pulse,prev.pulse," lpm"]] as const)
  .filter(([,a,b])=>a!=null||b!=null).map(([label,a,b,unit])=><tr key={label}><th>{label}</th><td>{fmt(a,unit)}</td><td>{fmt(b,unit)}</td></tr>)}</tbody></table></div>}
- </div></details>;
+ </div>;
 }
 
 function ZoneBreakdown({times,estimated}:{times:ZoneTimes,estimated:boolean}){
@@ -314,7 +332,7 @@ function ExerciseImage({name}:{name:string}){
  const image=name===shoulderSwirl?"/gym-shoulder-swirl.webp":name===ezCurl?"/gym-ez.webp":name===abductor?"/gym-abductor.webp":name===ropePushdown?"/gym-triceps.webp":name===legPress?"/gym-leg-press.webp":name==="Remo sentado"?"/gym-low-row.webp":null;
  return <div className={s.pose} role="img" aria-label={exerciseLabel(name)} style={tile>=0?{backgroundImage:"url(/gym-core.webp)",backgroundSize:"200% 200%",backgroundPosition:(tile%2)*100+"% "+Math.floor(tile/2)*100+"%"}:name===goblet||name===inclinePress?{backgroundImage:"url(/gym-dumbbells.webp)",backgroundSize:"100% 200%",backgroundPosition:name===goblet?"center top":"center bottom"}:image?{backgroundImage:"url("+image+")",backgroundSize:"contain",backgroundPosition:"center"}:{backgroundPosition:(i%3)*50+"% "+Math.floor(i/3)*100/3+"%"}}/>;
 }
-function Gym({d,save:persist}:{d:Data}&Action){
+function Gym({d,dateFilter,save:persist}:{d:Data,dateFilter:string}&Action){
  const todayPlan=d.plans.find(t=>t.date===d.today)?.plan;
  const [editingDate,selectDate]=useState("");
  const [next,choose]=useState(!todayPlan&&!d.runs?.some(r=>r.date===d.today)&&d.plans.some(t=>t.date===d.tomorrow));
@@ -326,14 +344,14 @@ function Gym({d,save:persist}:{d:Data}&Action){
  const original=d.plans.find(t=>t.date===date)?.plan;
  const plan=editingDate&&original?.status==="done"?{...original,status:"planned" as const}:original;
  const save:Save=payload=>persist(editingDate?{...payload,workoutDate:editingDate}:payload);
- const [sessions,setSessions]=useState<Session[]>([]);
- const [syncing,syncState]=useState(false),[syncError,syncFail]=useState("");
+ const [sessions,setSessions]=useState<Session[]>();
+ const [syncing,syncState]=useState(false),[syncError,syncFail]=useState(""),[readError,readFail]=useState("");
  const [revision,reload]=useState(0);
  useEffect(()=>{
    let active=true;
    const read=()=>send({op:"gymSessions"}).then(r=>r.json()).then(data=>{
-     if(active)setSessions(data.sessions??[]);
-   }).catch(()=>{if(active)syncFail("No se pudo consultar Fitbit.");});
+     if(active){setSessions(data.sessions??[]);readFail("");}
+   }).catch(()=>{if(active)readFail("No se pudo consultar Fitbit.");});
    read();
    window.addEventListener("focus",read);
    return ()=>{active=false;window.removeEventListener("focus",read);};
@@ -377,8 +395,8 @@ function Gym({d,save:persist}:{d:Data}&Action){
    selectDate("");
    requestAnimationFrame(()=>document.getElementById("gym-"+date)?.scrollIntoView({block:"start"}));
  };
- return <GymHistory d={d} sessions={sessions} save={persist} startEditing={startEditing}
-   locked={locked||!!editingDate} sync={syncFitbit} syncing={syncing} syncError={syncError}>
+ return <GymHistory d={d} dateFilter={dateFilter} sessions={sessions} save={persist} startEditing={startEditing}
+   locked={locked||!!editingDate} sync={syncFitbit} syncing={syncing} syncError={syncError||readError}>
  <section id="gym-builder" className={s.builder} key={date}>
  <header><h2>{editingDate?"Editar workout · "+stamp(date):"Armar workout"}</h2>
  {editingDate?<button disabled={locked} onClick={endEditing}>Terminar edición</button>:
@@ -438,97 +456,79 @@ function Gym({d,save:persist}:{d:Data}&Action){
  </GymHistory>;
 }
 
-function sessionText(session:Session){
- const sec=session.seconds??Math.round((Date.parse(session.end)-Date.parse(session.start))/1000);
- const elapsed=[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(v=>String(v).padStart(2,"0")).join(":");
- return "Fitbit · "+clock(session.start)+" · "+elapsed+(session.elapsedOnly?" transcurrido":" activo");
-}
-function GymHistory({d,sessions,save,startEditing,locked,sync,syncing,syncError,children}:{
- d:Data,sessions:Session[],startEditing:(date:string)=>void,locked:boolean,
+function GymHistory({d,sessions,dateFilter,save,startEditing,locked,sync,syncing,syncError,children}:{
+ d:Data,sessions?:Session[],dateFilter:string,startEditing:(date:string)=>void,locked:boolean,
  sync:()=>void,syncing:boolean,syncError:string,children:ReactNode
 }&Action){
- const [span,changeSpan]=useState(30);
- const dates=Array.from({length:span},(_,i)=>addDays(d.today,i-span+1));
- const days=gymDays(d.plans,d.runs??[],sessions,d.today).filter(day=>day.date>=dates[0]);
- const active=new Set(days.map(day=>day.date));
+ const allSessions=sessions??[];
+ const allDays=gymDays(d.plans,d.runs??[],allSessions,d.today);
+ const days=dateFilter?allDays.filter(day=>day.date===dateFilter):allDays.filter(day=>day.date>=addDays(d.today,-29));
+ useEffect(()=>{
+   if(!dateFilter)return;
+   const frame=requestAnimationFrame(()=>document.getElementById("motion-workouts")?.scrollIntoView({block:"start"}));
+   return ()=>cancelAnimationFrame(frame);
+ },[dateFilter]);
+ const earlier=(session:Session)=>allSessions.find(item=>item.name===session.name&&Date.parse(item.start)<Date.parse(session.start));
  const removeWorkout=(date:string,plan:Plan|undefined,runs:Run[])=>{
    const label=date.split("-").reverse().join("/");
    const count=Object.keys(plan?.sets??{}).length;
-   if(confirm("¿Eliminar el workout del "+label+"?\nSe borrarán "+count+" series y "+runs.length+" tramos de trotadora de GYM. Se conservarán las lecturas de Fitbit y las comidas. Esta acción no se puede deshacer.")){
+   if(confirm("¿Eliminar el workout del "+label+"?\nSe borrarán "+count+" series y "+runs.length+" tramos de trotadora. Se conservarán las lecturas de Fitbit y las comidas. Esta acción no se puede deshacer.")){
      save({op:"deleteWorkout",workoutDate:date,plan:plan??null,runs:runs.map(({id,minutes,km,incline})=>({id,minutes,km,incline}))});
    }
  };
- const show=(date:string)=>{
-   const node=document.getElementById("gym-"+date);
-   if(node instanceof HTMLDetailsElement){
-     node.open=true;
-     node.querySelector("summary")?.focus({preventScroll:true});
-     node.scrollIntoView({block:"start"});
-   }
- };
  return <>
- <section className={s.compact}>
- <header><h2>Calendario</h2>
- <small>{active.size} {active.size===1?"día activo":"días activos"} · {stamp(dates[0])} – {stamp(d.today)}</small>
- <select aria-label="Período de actividad" value={span} onChange={e=>changeSpan(Number(e.target.value))}>
- {[7,30,60,90].map(n=><option key={n} value={n}>Últimos {n} días</option>)}</select></header>
- <div className={s.calendar} data-span={span}>
- {["Lu","Ma","Mi","Ju","Vi","Sá","Do"].map(w=><small className={s.weekday} key={w}>{w}</small>)}
- {dates.map((date,i)=>{
-   const dt=new Date(date+"T12:00:00");
-   const label=date.split("-").reverse().join("/");
-   const current=date===d.today?"date":undefined;
-   const caption=i===0||dt.getDate()===1?dt.toLocaleDateString("es-CL",{month:"short"}).replace(".",""):["Do","Lu","Ma","Mi","Ju","Vi","Sá"][dt.getDay()];
-   return <div key={date} style={i===0?{"--first":(dt.getDay()+6)%7+1} as React.CSSProperties:undefined}><small>{caption}</small>
-     {active.has(date)?<button aria-current={current} aria-label={label+" con actividad"} title={label} onClick={()=>show(date)}>{dt.getDate()}</button>:
-      <span aria-current={current} title={label}>{dt.getDate()}</span>}
-   </div>;
- })}
- </div>
- </section>
+ <MotionWeekly today={d.today} days={motionSummary(allDays)} goal={d.motionGoal??defaultMotionGoal} save={save}
+   loading={!sessions&&!syncError} error={!sessions&&!!syncError}/>
  {children}
- <header><h2>Detalle de workouts</h2><button onClick={sync} disabled={syncing}>{syncing?"Actualizando…":"Actualizar Fitbit"}</button></header>
+ <header id="motion-workouts" className={s.motionHistory}>
+   <h2>Detalle de workouts</h2><button onClick={sync} disabled={syncing}>{syncing?"Actualizando…":"Actualizar Fitbit"}</button>
+ </header>
+ {dateFilter&&<div className={s.row}><strong>{stamp(dateFilter)}</strong><a href="#motion">Ver todas las sesiones</a></div>}
  {syncError&&<p role="status">{syncError}</p>}
- {!days.length&&<p>Sin actividad registrada en este período.</p>}
- {days.map(({date,plan,runs,sessions})=>{
-   const matched=fitbitMatch(plan,sessions);
+ {!days.length&&<p>{sessions?"Sin actividad registrada en este período.":syncError?"No se pudieron cargar las sesiones.":"Consultando Fitbit…"}</p>}
+ {days.map(day=>{
+   const {date,plan,runs,sessions:readings}=day;
+   const routine=hasRoutine(day);
+   const matched=routine?motionMatch(plan,readings):undefined;
    const count=Object.keys(plan?.sets??{}).length;
    const groups=exerciseGroups(plan);
-   const heading=count||runs.length?workoutSummary(count,runs):sessions.length?"Actividad Fitbit":"Sin series";
-   return <details key={date} id={"gym-"+date} className={s.workout}>
-     <summary>{date.split("-").reverse().join("/")} · {heading}
-       {plan?.status==="planned"&&count>0?" · Sin finalizar":""}
-       {matched&&<span>{matched.name} · {sessionText(matched)}</span>}
-       {plan?.status==="done"&&!matched&&<span>{sessions.length?"Selecciona la sesión de Fitbit":"Duración pendiente de Fitbit"}</span>}
-     </summary>
-     {sessions.filter(item=>item!==matched).map(item=><div key={item.start+item.name} className={s.row}>
-      <strong>{item.name}</strong><small>{sessionText(item)}</small>
-      {plan?.status==="done"&&<button onClick={()=>save({op:"linkFitbit",date,start:item.start})}>Usar esta duración</button>}
-     </div>)}
-     {!!runs.length&&<h3>Trotadora</h3>}
-     {runs.map((r,i)=><p key={r.id}>{runs.length>1?"Tramo "+(i+1)+" · ":""}{runText(r)}</p>)}
-     <div className={s.tiles}>{groups.map(({name,rows})=>{
-       const values=rows.map(({entry})=>displaySet(name,entry));
-       const same=values.every(v=>v===values[0]);
-       return <div key={name} className={s.tile}>
-         <ExerciseImage name={name}/>
-         <div><h3>{exerciseLabel(name)}</h3>
-         <small>{rows.length===1?"1 serie":rows.length+" series"}</small>
-         {same?<p>{values[0]}{rows.length>1?" por serie":""}</p>:rows.map(({index},i)=><p key={index}>Serie {index+1} · {values[i]}</p>)}
+   const title=count&&runs.length?"Fuerza + trotadora":count?"Rutina de fuerza":runs.length?"Trotadora":matched?.name??"Workout";
+   const note=plan?.status==="planned"&&count>0?"Sin finalizar":
+     plan?.status==="done"&&!matched?readings.length?"Lectura Fitbit por vincular":"Duración pendiente de Fitbit":undefined;
+   return <div key={date}>
+     {routine&&<WorkoutCard key={dateFilter+"-routine"} id={"gym-"+date} t={matched} prev={matched?earlier(matched):undefined}
+       title={title} date={date} source={matched?"Rutina + Fitbit":"Rutina"} note={note} initialOpen={!!dateFilter}>
+       <div className={s.workoutRoutine}>
+         <header><h3>Rutina registrada</h3>{(count>0||runs.length>0)&&<small>{workoutSummary(count,runs)}</small>}</header>
+         {!!runs.length&&<h4>Trotadora</h4>}
+         {runs.map((r,i)=><p key={r.id}>{runs.length>1?"Tramo "+(i+1)+" · ":""}{runText(r)}</p>)}
+         <div className={s.tiles}>{groups.map(({name,rows})=>{
+           const values=rows.map(({entry})=>displaySet(name,entry));
+           const same=values.every(v=>v===values[0]);
+           return <div key={name} className={s.tile}>
+             <ExerciseImage name={name}/>
+             <div><h3>{exerciseLabel(name)}</h3>
+             <small>{rows.length===1?"1 serie":rows.length+" series"}</small>
+             {same?<p>{values[0]}{rows.length>1?" por serie":""}</p>:rows.map(({index},i)=><p key={index}>Serie {index+1} · {values[i]}</p>)}
+             </div>
+           </div>;
+         })}</div>
+         <div className={s.row}>
+           <button disabled={locked} onClick={()=>startEditing(date)}>Editar workout</button>
+           {date===d.today&&plan?.status==="done"&&<button disabled={locked} onClick={async()=>{
+             if(await save({op:"status",status:"planned",tomorrow:false}))startEditing("");
+           }}>Continuar entrenamiento</button>}
+           <button disabled={locked} className={s.removeExercise} onClick={()=>removeWorkout(date,plan,runs)}>Eliminar workout</button>
          </div>
-       </div>;
-     })}</div>
-     {(plan||runs.length>0)&&<div className={s.row}>
-       <button disabled={locked} onClick={()=>startEditing(date)}>Editar workout</button>
-       {date===d.today&&plan?.status==="done"&&<button disabled={locked} onClick={async()=>{
-         if(await save({op:"status",status:"planned",tomorrow:false})){
-           startEditing("");
-         }
-       }}>Continuar entrenamiento</button>}
-       <button disabled={locked} className={s.removeExercise} onClick={()=>removeWorkout(date,plan,runs)}>Eliminar workout</button>
-     </div>}
-   </details>;
- })}</>;
+       </div>
+     </WorkoutCard>}
+     {readings.filter(item=>item!==matched).map((item,i)=><WorkoutCard key={dateFilter+"-"+item.start+"-"+i} t={item} prev={earlier(item)}
+       title={item.name} date={date} source="Fitbit" initialOpen={!!dateFilter&&!routine&&i===0}>
+       {plan?.status==="done"&&<button disabled={locked} onClick={()=>save({op:"linkFitbit",date,start:item.start})}>Vincular al workout</button>}
+     </WorkoutCard>)}
+   </div>;
+ })}
+ </>;
 }
 function workoutSummary(count:number,runs:Run[]){
  const series=count===1?"1 serie":count+" series";
