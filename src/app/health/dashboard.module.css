@@ -165,3 +165,5 @@
  .activityMetrics,.zoneTimes{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 .compare{margin-top:22px}.compare table{width:100%;margin-top:10px;border-collapse:collapse;font-variant-numeric:tabular-nums}.compare td,.compare th{text-align:right;padding:7px;border-bottom:1px solid var(--line)}.compare th:first-child{text-align:left}.compare tbody th{font-weight:450}.compare thead th{color:var(--mut);font-size:12px}
+
+.nutritionGrid,.nutritionHistory,.nutritionGoals{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0}.nutritionHistory{grid-template-columns:repeat(2,minmax(0,1fr))}.nutritionGrid section,.nutritionHistory section{margin:0;min-width:0}.nutritionGrid progress{width:100%}.nutritionGrid h2{margin:6px 0}.nutritionChart{margin:10px 0 0}.nutritionChart svg{width:100%;height:auto}.nutritionGoals label{min-width:0}@media(max-width:767px){.nutritionGrid,.nutritionHistory,.nutritionGoals{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:450px){.nutritionHistory,.nutritionGoals{grid-template-columns:1fr}}

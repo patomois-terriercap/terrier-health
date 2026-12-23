@@ -2,8 +2,9 @@
 import {useState,useEffect,useId,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun} from "@phosphor-icons/react";
 import {addDays} from "@/lib/dates";
-import {gymDays,exerciseGroups,fitbitMatch,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,mealSummary,type Nutrition,type Meal,heartZones,type ZoneTimes,type ZoneThresholds,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,slots,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
+import {gymDays,exerciseGroups,fitbitMatch,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,type Nutrition,heartZones,type ZoneTimes,type ZoneThresholds,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
 import s from "./dashboard.module.css";
+import {NutritionDashboard,NutritionConfig,type NutritionData} from "./nutrition-dashboard";
 const tabs=["Bienestar","Tracker","GYM","Alimentación","Exámenes","Alertas","Config"];
 const icons=[Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear];
 const colors=["#9781ed","#549ce8","#1ab98d","#ed985e","#df7fa2","#57c5d8"];
@@ -11,7 +12,7 @@ const stamp=(d:string)=>d.split("-").reverse().slice(0,2).join("/");
 const fmt=(n?:number|null,u="")=>n==null?"—":n.toLocaleString("es-CL",{maximumFractionDigits:1})+u;
 const duration=(n?:number)=>n==null?"—":Math.floor(n/60)+" h "+n%60+" min";
 const clock=(v:string)=>new Date(v).toLocaleTimeString("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit"});
-type Data={trained?:boolean,runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
+type Data=NutritionData&{trained?:boolean,runs?:(Run&{date:string})[],today:string,tomorrow:string,day:Day,report:ReturnType<typeof score>,trend:{date:string,value:number|null}[],days:Day[],sessions:Session[],prefs:Prefs,last?:string,next?:Plan,plans:{date:string,plan:Plan}[],files:{date:string,id:string,name:string}[]};
 async function send(payload:object){
  const file=payload instanceof File;
  const res=await fetch("/api/wellness",{method:"POST",headers:file?{"Content-Type":"application/pdf","x-name":encodeURIComponent(payload.name),"x-date":new Date().toLocaleDateString("sv-SE",{timeZone:"America/Santiago"})}:{"Content-Type":"application/json"},body:file?payload:JSON.stringify(payload)});
@@ -21,9 +22,9 @@ async function send(payload:object){
 type Save=(b:object)=>Promise<boolean>;
 type Action={save:Save};
 export default function Dashboard({children}:{children:ReactNode}){
- const [tab,go]=useState(0),[dark,theme]=useState(false),[n,range]=useState(7),[version,refresh]=useState(0);
+ const [tab,go]=useState(0),[dark,theme]=useState(false),[n,range]=useState(7),[version,refresh]=useState(0),[foodDate,setFoodDate]=useState("");
  const [data,load]=useState<Data>(),[error,warn]=useState(""),[busy,wait]=useState(false);
- const key=tab+"-"+n;
+ const key=tab+"-"+n+(tab===3?"-"+foodDate:"");
  useEffect(()=>{
    const update=()=>{const i=["home","tracker","gym","food","exams","alerts","config"].indexOf(location.hash.slice(1));go(i<0?0:i);};
    queueMicrotask(()=>{update();theme(localStorage.getItem("health-mode")==="dark");});
@@ -31,9 +32,9 @@ export default function Dashboard({children}:{children:ReactNode}){
  },[]);
  useEffect(()=>{
    let active=true;
-   if(tab!==6)send({op:["home","tracker","gym","food","exams","config"][tab],n}).then(r=>r.json()).then(d=>{if(active){load({...d,key});warn("");}}).catch(e=>{if(active)warn(e.message);});
+   if(tab!==6)send({op:["home","tracker","gym","food","exams","config"][tab],n,...(tab===3&&foodDate?{date:foodDate}:{})}).then(r=>r.json()).then(d=>{if(active){load({...d,key});warn("");}}).catch(e=>{if(active)warn(e.message);});
    return()=>{active=false;};
- },[key,version,tab,n]);
+ },[key,version,tab,n,foodDate]);
  useEffect(()=>{
    if(tab!==0&&tab!==2&&tab!==3)return;
    const sync=()=>{if(!document.hidden)refresh(v=>v+1);};
@@ -56,8 +57,8 @@ export default function Dashboard({children}:{children:ReactNode}){
  <nav>{tabs.map((label,i)=>{const Icon=icons[i];return <a href={"#"+["home","tracker","gym","food","exams","alerts","config"][i]} aria-current={i===tab?"page":undefined} key={label} onClick={()=>warn("")}><Icon/>{label}</a>;})}</nav>
  {error&&<div role="alert">{error} <button onClick={()=>{warn("");refresh(v=>v+1);}}>Recargar</button></div>}
  <fieldset disabled={busy} key={key}>
- {tab===6?<div className={s.config}>{children}</div>:!ready?!error&&<p>Consultando Firestore…</p>:
- tab===0?<Home d={data} save={save}/>:tab===1?<Tracker d={data} n={n} range={range} save={save}/>:tab===2?<Gym key={data.today} d={data} save={save}/>:tab===3?<Food d={data} save={save}/>:tab===4?<Exams d={data} save={save}/>:<Settings p={data.prefs} save={save}/>}
+ {tab===6?<div className={s.config}><NutritionConfig send={send}/>{children}</div>:!ready?!error&&<p>Consultando Firestore…</p>:
+ tab===0?<Home d={data} save={save}/>:tab===1?<Tracker d={data} n={n} range={range} save={save}/>:tab===2?<Gym key={data.today} d={data} save={save}/>:tab===3?<NutritionDashboard d={data} save={save} chooseDate={setFoodDate}/>:tab===4?<Exams d={data} save={save}/>:<Settings p={data.prefs} save={save}/>}
  </fieldset>
  </div></main>;
 }
@@ -112,7 +113,7 @@ function TrackerChart({a,labels,color,display,mean,minStep=1,steps,fromZero=fals
 }
 function Home({d,save}:{d:Data}&Action){
  const {day,report:r,prefs:p}=d;
- const details=[duration(day.sleep),fmt(day.hrv," ms")+" · "+fmt(day.pulse," lpm"),fmt(day.steps)+" / "+fmt(p.steps),fmt(day.food," / 5"),fmt(day.mood," / 5")];
+ const details=[duration(day.sleep),fmt(day.hrv," ms")+" · "+fmt(day.pulse," lpm"),fmt(day.steps)+" / "+fmt(p.steps),fmt(r.parts[3].value," / 100"),fmt(day.mood," / 5")];
  return <><div className={s.hero}>
  <div><small>HOY　 /　 {stamp(d.today)}　 ·　 SANTIAGO</small><h2>Cortex Wellbeing Score</h2>
  <div className={s.ring}><svg viewBox="0 0 240 240">
@@ -135,52 +136,12 @@ function Home({d,save}:{d:Data}&Action){
  <a href="#gym">Ver GYM ↗</a></section>
  <section><h3>Mañana</h3><p>{d.next?.status==="planned"?d.next.time+" · "+d.next.minutes+" min":d.next?.status==="rest"?"Descanso":"¿Entrenas por la mañana?"}</p><a href="#gym">Abrir GYM ↗</a></section>
  </div>
- <details><summary>Cómo se calcula</summary><p>Índice personal de hábitos. Sueño y pasos se comparan con tus metas hasta 100 puntos. Alimentación y bienestar usan tu valoración. La recuperación compara HRV y pulso en reposo con sus medianas previas (hasta 28 días, mínimo 5 registros por indicador). La referencia vale 85 y cada 1% de diferencia suma o resta un punto, en sentido inverso para el pulso. Se promedian los indicadores disponibles y se ajustan los pesos cuando faltan datos. El día en curso es parcial. No es una evaluación médica.</p></details></>;
+ <details><summary>Cómo se calcula</summary><p>Índice personal de hábitos. Sueño y pasos se comparan con tus metas hasta 100 puntos. Alimentación usa el Nutrition Score con metas vigentes; antes de su activación conserva tu valoración histórica. Bienestar usa tu valoración. La recuperación compara HRV y pulso en reposo con sus medianas previas (hasta 28 días, mínimo 5 registros por indicador). La referencia vale 85 y cada 1% de diferencia suma o resta un punto, en sentido inverso para el pulso. Se promedian los indicadores disponibles y se ajustan los pesos cuando faltan datos. El día en curso es parcial. No es una evaluación médica.</p></details></>;
 }
 function Rate({value,name,save}:{value?:number,name:string}&Action){
  return <div className={s.row}>{[1,2,3,4,5].map(v=><button aria-pressed={value===v} key={v} onClick={()=>save({op:"rating",key:name,value:v})}>{v}</button>)}</div>;
 }
-const labels={kcal:"Calorías (kcal)",protein:"Proteína (g)",carbs:"Carbohidratos (g)",fat:"Grasas (g)"};
-function macros(n?:Nutrition){
- return nutrients.filter(k=>n?.[k]!=null).map(k=>numberCL(n![k]!)+" "+({kcal:"kcal",protein:"g proteína",carbs:"g carbohidratos",fat:"g grasas"})[k]).join(" · ");
-}
-function Food({d,save}:{d:Data}&Action){
- const [edit,select]=useState<Meal>(),[text,set]=useState(""),[slot,choose]=useState(slots[0]);
- const [error,fail]=useState("");
- const meals=d.day.meals??[],summary=mealSummary(meals,d.day.plan);
- const reset=()=>{select(undefined);set("");choose(slots[0]);fail("");};
- return <div className={s.split}><section><h2>Comidas de hoy</h2>
- <p>{macros(summary.totals)||"Envía una foto a Chazz o registra aquí lo que comiste."}</p>
- {!!meals.length&&<small>{meals.some(m=>m.estimated)?"El total incluye estimaciones.":"Total de valores registrados."} Las cifras faltantes no se suman.</small>}
- {(["kcal","protein"] as const).map(k=>{
-   const goal=k==="kcal"?d.prefs.kcalGoal:d.prefs.proteinGoal;
-   return goal>0?<p key={k}>{labels[k]} · {summary.totals[k]===undefined?"—":numberCL(summary.totals[k])} / {goal}</p>:null;
- })}
- <form key={edit?.id??"new"} onSubmit={async e=>{
-  e.preventDefault();
-  const form=e.currentTarget,data=new FormData(form),nutrition:Nutrition={};
-  for(const k of nutrients){
-    const raw=String(data.get(k)??"").trim();
-    if(!raw)continue;
-    const value=Number(raw.replace(",","."));
-    if(!Number.isFinite(value)||value<0||value>(k==="kcal"?20000:2000)){fail("Revisa "+labels[k]);return;}
-    nutrition[k]=value;
-  }
-  if(await save({op:"meal",slot,text,id:edit?.id,date:d.today,nutrition,estimated:data.has("estimated")})){form.reset();reset();}
- }}>
- <select aria-label="Comida" value={slot} onChange={e=>choose(e.target.value)}>{slots.map(v=><option key={v}>{v}</option>)}</select>
- <textarea required placeholder="¿Qué comiste?" maxLength={500} value={text} onChange={e=>set(e.target.value)}/>
- <div className={s.runFields}>{nutrients.map(k=><label key={k}>{labels[k]}<input name={k} inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?" placeholder="—" defaultValue={edit?.nutrition?.[k]}/></label>)}</div>
- <label><input type="checkbox" name="estimated" defaultChecked={edit?.estimated}/> Estimación</label>
- {error&&<p role="alert">{error}</p>}
- <div className={s.row}><button className={s.primary}>{edit?"Guardar cambios":"Registrar"}</button>{edit&&<button type="button" onClick={reset}>Cancelar</button>}</div></form>
- {meals.map(m=><article key={m.id}><header><b>{m.slot}{m.estimated&&" · Estimación"}</b><button onClick={()=>{choose(m.slot);set(m.text);select(m);fail("");}}>Editar</button></header><p>{m.text}</p>
- {macros(m.nutrition)?<p><strong>{macros(m.nutrition)}</strong></p>:<p>Sin valores nutricionales. Puedes completar la porción o ingresar los valores en Editar.</p>}
- {m.workoutDate&&<a href="#gym">Entrenamiento · {m.workoutDate} · {summary.series} series</a>}
- <button onClick={()=>save({op:"deleteMeal",id:m.id})}>Eliminar</button></article>)}
- </section><div>
- <section><h3>¿Cómo comiste hoy?</h3><p>De muy lejos a muy cerca de tu objetivo</p><Rate name="food" value={d.day.food} save={save}/></section></div></div>;
-}
+function macros(n?:Nutrition){return nutrients.filter(k=>n?.[k]!=null).map(k=>String(n![k])).join(" · ");}
 function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Action){
  const [kind,filter]=useState(""),[night,pick]=useState("");
  const days=d.days.slice(-n),sessions=d.sessions.filter(t=>!kind||t.name===kind);
@@ -339,8 +300,6 @@ function Settings({p,save}:{p:Prefs}&Action){
  <form onChange={()=>done(false)} onSubmit={async e=>{e.preventDefault();done(await save({op:"settings",p:v}));}}>
  {(["morning","evening","gym","weighing","meals","humor"] as const).map((k,i)=><label key={k}><input type="checkbox" checked={v[k]} onChange={()=>set({...v,[k]:!v[k]})}/> {["Resumen 08:30","Cierre 21:30","Gimnasio matinal","Pesaje semanal","Preguntar por comidas pendientes","Sarcasmo al confirmar una falta"][i]}</label>)}
  {(["breakfast","lunch","lead","sleep","steps"] as const).map((k,i)=><label key={k}>{["Desayuno","Almuerzo","Aviso previo (15, 30, 45 o 60 min)","Sueño (min)","Pasos"][i]}<input required type={i<2?"time":"number"} value={v[k]} onChange={e=>set({...v,[k]:i<2?e.target.value:+e.target.value})}/></label>)}
- <h3>Metas nutricionales diarias</h3><small>Usa 0 para dejar una meta sin definir.</small>
- {(["kcalGoal","proteinGoal"] as const).map((k,i)=><label key={k}>{i?"Proteína (g)":"Energía (kcal)"}<input type="number" min="0" max={i?2000:20000} step="any" value={v[k]??0} onFocus={e=>e.target.select()} onChange={e=>set({...v,[k]:+e.target.value})}/></label>)}
  <button className={s.primary}>{ok?"Guardado ✓":"Guardar ajustes"}</button></form></section>;
 }
 function Exams({d,save}:{d:Data}&Action){

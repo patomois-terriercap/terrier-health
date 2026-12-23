@@ -1,10 +1,11 @@
+import {defaultNutritionGoals,validGoals,goalsOn,nutritionScore,energyBalance,rollingBalance,summarizeNutrition,type GoalVersion,type NutritionGoals} from "@/lib/nutrition";
 import {isDeepStrictEqual} from "node:util";
 import {randomUUID} from "node:crypto";
 import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {estimateEmptyMeal,withoutWorkout,pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
+import {withoutWorkout,pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs,type Day} from "@/lib/coach";
 import {gymSessions,tracker,todayCL,pulseSeries,sessionZoneThresholds} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -26,6 +27,17 @@ export async function POST(req:Request){
   const db=getDatabase(),today=todayCL(),tomorrow=addDays(today,1);
   const days=db.collection("wellness_days"),prefs=db.doc("wellness_config/alerts");
   const settings=async():Promise<Prefs>=>({...preferences,...(await prefs.get()).data()});
+  const goalDoc=db.doc("wellness_config/nutrition");
+  const versions=async():Promise<GoalVersion[]>=>db.runTransaction(async tx=>{
+    const snapshot=await tx.get(goalDoc);
+    if(snapshot.exists)return snapshot.get("versions") as GoalVersion[];
+    const initial:GoalVersion[]=[{effectiveFrom:today,goals:defaultNutritionGoals,formulaVersion:1}];
+    tx.set(goalDoc,{versions:initial});return initial;
+  });
+  const nutritionDay=(day:Day,v:GoalVersion[])=>{
+    const version=goalsOn(day.date,v),closed=!!day.nutritionClosed;
+    return {date:day.date,version:version??null,closed,...summarizeNutrition(day.meals??[]),score:nutritionScore(day.meals??[],version,closed),balance:energyBalance(day.meals??[],day.kcal,closed&&day.date<today)};
+  };
   const exams=db.collection("wellness_exams");
   if(!bot&&req.headers.get("content-type")==="application/pdf"){
     check(Number(req.headers.get("content-length"))<=3800000);
@@ -41,21 +53,34 @@ export async function POST(req:Request){
   check(req.headers.get("content-type")==="application/json");
   const raw=await req.text();check(raw.length<8000);
   const b=JSON.parse(raw),op=b.op;
-  if(bot&&!["config","brief","meal","fillNutrition","water","openWorkout","plan","status","check"].includes(op))return reply({},403);
+  if(bot&&!["config","brief","meal","fillNutrition","water","openWorkout","plan","status","check","closeNutrition"].includes(op))return reply({},403);
   if(op==="config"){
     const day=(await days.doc(today).get()).data() as Journal|undefined;
     return reply({prefs:await settings(),plan:day?.plan,...(bot?{today,pendingNutrition:pendingNutrition(day)}:{})});
   }
+  if(op==="nutritionGoals"){
+    const v=await versions();return reply({today,tomorrow,versions:v,active:goalsOn(today,v),next:goalsOn(tomorrow,v)});
+  }
+  if(op==="saveNutritionGoals"){
+    const g=b.goals as NutritionGoals;
+    check(g&&typeof g==="object"&&Object.keys(g).length===Object.keys(defaultNutritionGoals).length&&validGoals(g));
+    await versions();
+    await db.runTransaction(async tx=>{
+      const v=(await tx.get(goalDoc)).get("versions") as GoalVersion[];
+      const kept=v.filter(x=>x.effectiveFrom!==tomorrow);
+      tx.set(goalDoc,{versions:[...kept,{effectiveFrom:tomorrow,goals:g,formulaVersion:1}]});
+    });
+    return reply({ok:true,effectiveFrom:tomorrow});
+  }
   if(op==="food"){
-    const ref=days.doc(today);
-    const [day,config]=await Promise.all([db.runTransaction(async tx=>{
-      const journal=(await tx.get(ref)).data() as Journal|undefined;
-      const original=journal?.meals??[];
-      const meals=original.map(estimateEmptyMeal);
-      if(meals.some((meal,i)=>meal!==original[i]))tx.update(ref,{meals});
-      return {date:today,plan:journal?.plan,water:journal?.water,food:journal?.food,meals};
-    }),settings()]);
-    return reply({today,day,prefs:config});
+    const selected=b.date??today;
+    check(typeof selected==="string"&&date.test(selected)&&selected<=today&&selected>=addDays(today,-179));
+    const [data,config,v,record]=await Promise.all([tracker(db,28,today,true),settings(),versions(),days.doc(selected).get()]);
+    const day=data.days.find(d=>d.date===selected)??{...record.data(),date:selected};
+    const history=data.days.filter(d=>d.date>=addDays(today,-27)).map(d=>nutritionDay(d,v));
+    const balances=history.flatMap(d=>d.balance?[{date:d.date,...d.balance}]:[]);
+    const end=addDays(today,-1);
+    return reply({today,day,prefs:config,nutrition:nutritionDay(day,v),nutritionHistory:history,rolling7:rollingBalance(balances,end,7),rolling28:rollingBalance(balances,end,28)});
   }
   if(op==="settings"){
     const p={kcalGoal:0,proteinGoal:0,...b.p};
@@ -85,12 +110,12 @@ export async function POST(req:Request){
     check([1,7,30,60,90,180].includes(b.n));return reply(await tracker(db,b.n,today));
   }
   if(op==="brief"||op==="home"){
-    const [data,p,next]=await Promise.all([tracker(db,29,today,true),settings(),days.doc(tomorrow).get()]);
-    const report=score(data.days,p),day=data.days.at(-1);
+    const [data,p,next,v]=await Promise.all([tracker(db,29,today,true),settings(),days.doc(tomorrow).get(),versions()]);
+    const report=score(data.days,p,v,today),day=data.days.at(-1)!;
     const last=[...data.days].reverse().find(d=>d.kg)?.date;
     const result={today,day,report,prefs:p,last,next:next.data()?.plan,trained:trainedToday(day,data.sessions.some(s=>s.date===today))};
-    if(bot)return reply({...result,day:{steps:day?.steps,sleep:day?.sleep,water:day?.water,slots:day?.meals?.map(m=>m.slot),status:day?.plan?.status}});
-    return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p).total}))});
+    if(bot)return reply({...result,nutrition:nutritionDay(day,v),nutritionYesterday:nutritionDay(data.days.find(d=>d.date===addDays(today,-1))??{date:addDays(today,-1)},v),nutritionWeek:data.days.filter(d=>d.date>=addDays(today,-7)&&d.date<today).map(d=>nutritionDay(d,v)),day:{steps:day?.steps,sleep:day?.sleep,water:day?.water,slots:day?.meals?.map(m=>m.slot),status:day?.plan?.status}});
+    return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p,v,today).total}))});
   }
   if(op==="gymSessions")return reply({sessions:await gymSessions(db,addDays(today,-89),today)});
   if(op==="gym"){
@@ -119,11 +144,13 @@ export async function POST(req:Request){
     check(["deleteWorkout","set","addSet","addExercise","removeExercise","treadmill"].includes(op));
     check(typeof b.workoutDate==="string"&&date.test(b.workoutDate)&&b.workoutDate>=addDays(today,-89)&&b.workoutDate<=today);
   }
-  const key=historical?b.workoutDate:b.tomorrow===true?tomorrow:today;
-  check(historical||key===today||["openWorkout","plan","status","addExercise","addSet","removeExercise"].includes(op));
+  const foodEdit=["meal","deleteMeal","closeNutrition"].includes(op);
+  if(foodEdit&&b.date!==undefined)check(typeof b.date==="string"&&date.test(b.date)&&b.date<=today&&b.date>=addDays(today,-179)&&(!bot||b.date>=addDays(today,-1)));
+  const key=foodEdit?(b.date??today):historical?b.workoutDate:b.tomorrow===true?tomorrow:today;
+  check(foodEdit||historical||key===today||["openWorkout","plan","status","addExercise","addSet","removeExercise"].includes(op));
   const ref=days.doc(key);
   const last=(op==="plan"||op==="openWorkout")?(await days.where("gymDate","<",key).orderBy("gymDate","desc").limit(30).get()).docs.map(d=>d.get("plan") as Plan).find(p=>p?.status==="done"):undefined;
-  const goals=op==="meal"&&bot?await settings():undefined;
+  const goals=op==="meal"&&bot?goalsOn(key,await versions())?.goals:undefined;
   const result=await db.runTransaction(async tx=>{
     const d=(await tx.get(ref)).data() as Journal|undefined;
     const changes:Partial<Journal>&{bodyDate?:string,gymDate?:string}={date:key};
@@ -145,7 +172,7 @@ export async function POST(req:Request){
         values[k]=b.nutrition[k];
       }
       if(!fillNutrition(d,b.id,b.text,values))return {updated:false};
-      tx.update(ref,{meals:d.meals!});
+      tx.update(ref,{meals:d.meals!,nutritionClosed:false});
       return {updated:true};
     }
     if(op==="meal"){
@@ -154,7 +181,7 @@ export async function POST(req:Request){
       const telegram=bot&&typeof b.id==="string"&&/^tg-[0-9]+$/.test(b.id);
       check(!bot||telegram);
       check(bot||!b.id||old);
-      check(!b.date||b.date===today);
+      check(!b.date||b.date===key);
       const nutrition:Nutrition={};
       if(b.nutrition!=null){
         check(typeof b.nutrition==="object"&&!Array.isArray(b.nutrition));
@@ -163,15 +190,22 @@ export async function POST(req:Request){
           nutrition[k]=b.nutrition[k];
         }
       }
-      changes.meals=upsertMeal({...d,date:key},estimateEmptyMeal({id:old?.id??(telegram?b.id:randomUUID()),slot:b.slot,
-        text:b.text.trim(),estimated:b.estimated===true,nutrition}));
+      check(nutrition.saturatedFat===undefined||nutrition.fat===undefined||nutrition.saturatedFat<=nutrition.fat);
+      const confidence=b.confidence??old?.confidence,source=b.source??old?.source??(bot?"text":"manual"),assumption=b.assumption??old?.assumption;
+      check(confidence===undefined||["high","medium","low"].includes(confidence));
+      check(["photo","voice","text","manual"].includes(source));
+      check(assumption===undefined||(typeof assumption==="string"&&assumption.length<=200));
+      changes.meals=upsertMeal({...d,date:key},{id:old?.id??(telegram?b.id:randomUUID()),slot:b.slot,
+        text:b.text.trim(),estimated:b.estimated===true,nutrition,source,...(confidence?{confidence}:{}),...(assumption?{assumption}:{})});
+      changes.nutritionClosed=false;
       check(changes.meals.length<=40);
       if(goals){
         tx.set(ref,{...d,...changes});
-        return {...mealSummary(changes.meals,d?.plan),kcalGoal:goals.kcalGoal,proteinGoal:goals.proteinGoal,
+        return {...mealSummary(changes.meals,d?.plan),kcalGoal:goals.kcal,proteinGoal:goals.protein,fatGoal:goals.fat,saturatedFatGoal:goals.saturatedFat,fiberGoal:goals.fiber,carbsGoal:goals.carbs,
           estimated:changes.meals.some(m=>m.estimated),date:key};
       }
-    }else if(op==="deleteMeal")changes.meals=(d?.meals??[]).filter(m=>m.id!==b.id);
+    }else if(op==="deleteMeal"){changes.meals=(d?.meals??[]).filter(m=>m.id!==b.id);changes.nutritionClosed=false;}
+    else if(op==="closeNutrition"){check(d?.meals?.length&&typeof b.closed==="boolean");changes.nutritionClosed=b.closed;}
     else if(op==="water"){check(valid(b.ml,-1000,2000));changes.water=Math.max(0,(d?.water??0)+b.ml);}
     else if(op==="rating"){check(["mood","food"].includes(b.key)&&Number.isInteger(b.value)&&valid(b.value,1,5));Object.assign(changes,{[b.key]:b.value});}
     else if(op==="body"){
