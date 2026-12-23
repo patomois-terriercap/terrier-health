@@ -5,7 +5,7 @@ import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
 import {estimateEmptyMeal,withoutWorkout,pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs} from "@/lib/coach";
-import {gymSessions,tracker,todayCL,pulseSeries} from "@/lib/tracker";
+import {gymSessions,tracker,todayCL,pulseSeries,sessionZoneThresholds} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
 function check(ok:unknown):asserts ok{if(!ok)throw new Invalid();}
@@ -74,7 +74,12 @@ export async function POST(req:Request){
     return new Response(Buffer.concat(parts.map(d=>d.get("bytes"))),{headers:{"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=examen.pdf","X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"}});
   }
   if(op==="pulse"){
-    check(date.test(b.date));return reply({pulse:await pulseSeries(db,b.date,b.start,b.end)});
+    check(date.test(b.date));
+    const [pulse,thresholds]=await Promise.all([
+      pulseSeries(db,b.date,b.start,b.end),
+      sessionZoneThresholds(db,b.date).catch(()=>undefined),
+    ]);
+    return reply({pulse,thresholds});
   }
   if(op==="tracker"){
     check([1,7,30,60,90,180].includes(b.n));return reply(await tracker(db,b.n,today));
