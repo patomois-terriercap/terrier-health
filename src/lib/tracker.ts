@@ -4,12 +4,13 @@ import type {Firestore} from "@google-cloud/firestore";
 import {addDays} from "./dates";
 import {sleepLine,sleepGroups} from "./chazz-health";
 import {readDay} from "./health-history";
-import type {Day,Session} from "./coach";
+import {heartZones,type Day,type Session,type ZoneThresholds,type ZoneTimes} from "./coach";
 import type {Metric} from "./health-coverage";
 export const todayCL=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Santiago"}).format(new Date());
 type Row=Record<string,unknown>;
 const row=(v:unknown):Row=>v&&typeof v==="object"?v as Row:{};
 const num=(v:unknown,scale=1)=>((typeof v==="string"&&v.trim())||typeof v==="number")&&Number.isFinite(Number(v))?Number(v)/scale:undefined;
+const zoneSeconds=(v:unknown)=>typeof v==="string"&&/^\d+(?:\.\d+)?s$/.test(v)?num(v.slice(0,-1)):undefined;
 const fields={
  steps:["steps","countSum",1],distance:["km","millimetersSum",1e6],"total-calories":["kcal","kcalSum",1],
  "daily-resting-heart-rate":["pulse","beatsPerMinute",1],"daily-heart-rate-variability":["hrv","averageHeartRateVariabilityMilliseconds",1],
@@ -29,7 +30,12 @@ export function project(day:Day,metric:Metric,items:Row[],sessions:Session[]){
       if(!(Date.parse(end)>Date.parse(start)))continue;
       const active=num(String(v.activeDuration).replace(/s$/,""));
       const seconds=active!=null&&active>0?active:(Date.parse(end)-Date.parse(start))/1000;
-      sessions.push({date:day.date,name:String(v.displayName||v.exerciseType||"Entrenamiento").slice(0,80),start,end,seconds:Math.round(seconds),elapsedOnly:!active||active<0,mins:Math.round(seconds/60),km:num(m.distanceMillimeters,1e6),kcal:num(m.caloriesKcal),pulse:num(m.averageHeartRateBeatsPerMinute),steps:num(m.steps),zone:num(m.activeZoneMinutes)});
+      const zones=row(m.heartRateZoneDurations),zoneTimes:ZoneTimes={};
+      for(const key of heartZones){
+        const time=zoneSeconds(zones[key+"Time"]);
+        if(time!==undefined)zoneTimes[key]=time;
+      }
+      sessions.push({date:day.date,name:String(v.displayName||v.exerciseType||"Entrenamiento").slice(0,80),start,end,seconds:Math.round(seconds),elapsedOnly:!active||active<0,mins:Math.round(seconds/60),km:num(m.distanceMillimeters,1e6),kcal:num(m.caloriesKcal),pulse:num(m.averageHeartRateBeatsPerMinute),steps:num(m.steps),zone:num(m.activeZoneMinutes),zoneTimes:Object.keys(zoneTimes).length?zoneTimes:undefined});
     }
   }else if(Object.hasOwn(fields,metric)){
     const [key,field,scale]=fields[metric as keyof typeof fields];
@@ -66,6 +72,21 @@ export async function pulseSeries(db:Firestore,date:string,start:string,end:stri
   return groups.map(a=>a.length?Math.round(a.reduce((s,n)=>s+n)/a.length):null);
 }
 
+
+export async function sessionZoneThresholds(db:Firestore,date:string):Promise<ZoneThresholds|undefined>{
+  const points=await readDay(db,"daily-heart-rate-zones",date);
+  const limits=new Map<string,ZoneThresholds>();
+  for(const point of points??[]){
+    const zones=row(point.value).heartRateZones;
+    if(!Array.isArray(zones))continue;
+    const [moderate,vigorous,peak]=["MODERATE","VIGOROUS","PEAK"].map(type=>
+      num(row(zones.find(zone=>row(zone).heartRateZoneType===type)).minBeatsPerMinute));
+    if(moderate!=null&&vigorous!=null&&peak!=null&&moderate>0&&moderate<vigorous&&vigorous<peak){
+      limits.set([moderate,vigorous,peak].join(","),[moderate,vigorous,peak]);
+    }
+  }
+  if(limits.size===1)return limits.values().next().value;
+}
 
 async function loadMetric(db:Firestore,metric:Metric,start:string,today:string,days:Map<string,Day>,sessions:Session[]){
     const col=db.collection("health_history/"+metric+"/days");
