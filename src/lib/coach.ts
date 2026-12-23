@@ -1,4 +1,4 @@
-import {goalsOn,nutritionScore,type GoalVersion} from "./nutrition";
+import {goalsOn,nutritionScore,type GoalVersion} from "./nutrition.ts";
 export const preferences = {
   morning:true, evening:true, gym:true, weighing:true, meals:true, humor:true,
   breakfast:"10:30", lunch:"15:00", lead:30, steps:8000, sleep:450, water:2000,kcalGoal:0,proteinGoal:0
@@ -185,7 +185,7 @@ export function openWorkout(existing:Plan|undefined,time:string,minutes:number,l
 
 // Only unfilled Telegram entries are eligible. Manual edits take precedence.
 export function pendingNutrition(day?:Journal){
- return (day?.meals??[]).filter(m=>/^tg-[0-9]+$/.test(m.id)&&!m.estimated&&
+ return (day?.meals??[]).filter(m=>/^tg-[0-9]+$/.test(m.id)&&!m.source&&!m.estimated&&
    !nutrients.some(k=>m.nutrition?.[k]!=null)).map(({id,text})=>({id,text}));
 }
 export function fillNutrition(day:Journal,id:string,text:string,values:Nutrition){

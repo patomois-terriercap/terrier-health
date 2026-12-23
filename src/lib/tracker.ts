@@ -49,7 +49,7 @@ export async function tracker(db:Firestore,n:number,today:string,compact=false){
   const start=addDays(today,1-n);
   const days=new Map<string,Day>(),sessions:Session[]=[];
   for(let i=0;i<n;i++){const date=addDays(start,i);days.set(date,{date});}
-  const metrics=(compact?["steps","total-calories","sleep","daily-resting-heart-rate","daily-heart-rate-variability","weight","exercise"]:[...Object.keys(fields),"exercise","sleep"]) as Metric[];
+  const metrics=(compact?["steps","total-calories","body-fat","sleep","daily-resting-heart-rate","daily-heart-rate-variability","weight","exercise"]:[...Object.keys(fields),"exercise","sleep"]) as Metric[];
   await Promise.all(metrics.map(async metric=>{
     await loadMetric(db,metric,start,today,days,sessions);
   }));

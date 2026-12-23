@@ -1,4 +1,4 @@
-import {defaultNutritionGoals,validGoals,goalsOn,nutritionScore,energyBalance,rollingBalance,summarizeNutrition,type GoalVersion,type NutritionGoals} from "@/lib/nutrition";
+import {defaultNutritionGoals,validGoals,goalsOn,nutritionScore,energyBalance,rollingBalance,bodyTrend,summarizeNutrition,type GoalVersion,type NutritionGoals} from "@/lib/nutrition";
 import {isDeepStrictEqual} from "node:util";
 import {randomUUID} from "node:crypto";
 import {getPortalSession} from "@/lib/portal-session";
@@ -75,12 +75,13 @@ export async function POST(req:Request){
   if(op==="food"){
     const selected=b.date??today;
     check(typeof selected==="string"&&date.test(selected)&&selected<=today&&selected>=addDays(today,-179));
-    const [data,config,v,record]=await Promise.all([tracker(db,28,today,true),settings(),versions(),days.doc(selected).get()]);
-    const day=data.days.find(d=>d.date===selected)??{...record.data(),date:selected};
-    const history=data.days.filter(d=>d.date>=addDays(today,-27)).map(d=>nutritionDay(d,v));
-    const balances=history.flatMap(d=>d.balance?[{date:d.date,...d.balance}]:[]);
+    const [data,config,v]=await Promise.all([tracker(db,29,today,true),settings(),versions()]);
+    const day=data.days.find(d=>d.date===selected)??(await tracker(db,1,selected,true)).days.find(d=>d.date===selected)??{date:selected};
+    const all=data.days.filter(d=>d.date>=addDays(today,-28)).map(d=>nutritionDay(d,v));
+    const history=all.filter(d=>d.date>=addDays(today,-27));
+    const balances=all.flatMap(d=>d.balance?[{date:d.date,...d.balance}]:[]);
     const end=addDays(today,-1);
-    return reply({today,day,prefs:config,nutrition:nutritionDay(day,v),nutritionHistory:history,rolling7:rollingBalance(balances,end,7),rolling28:rollingBalance(balances,end,28)});
+    return reply({today,day,prefs:config,nutrition:nutritionDay(day,v),nutritionHistory:history,rolling7:rollingBalance(balances,end,7),rolling28:rollingBalance(balances,end,28),bodyReview:bodyTrend(data.days,end)});
   }
   if(op==="settings"){
     const p={kcalGoal:0,proteinGoal:0,...b.p};
@@ -197,7 +198,7 @@ export async function POST(req:Request){
       check(assumption===undefined||(typeof assumption==="string"&&assumption.length<=200));
       changes.meals=upsertMeal({...d,date:key},{id:old?.id??(telegram?b.id:randomUUID()),slot:b.slot,
         text:b.text.trim(),estimated:b.estimated===true,nutrition,source,...(confidence?{confidence}:{}),...(assumption?{assumption}:{})});
-      changes.nutritionClosed=false;
+      changes.nutritionClosed=old?!!d?.nutritionClosed:false;
       check(changes.meals.length<=40);
       if(goals){
         tx.set(ref,{...d,...changes});

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {defaultNutritionGoals,goalsOn,nutritionScore,energyBalance,rollingBalance,validGoals} from "../src/lib/nutrition.ts";
+import {defaultNutritionGoals,goalsOn,nutritionScore,energyBalance,rollingBalance,validGoals,bodyTrend} from "../src/lib/nutrition.ts";
 const old={effectiveFrom:"2026-12-23",goals:defaultNutritionGoals,formulaVersion:1};
 const next={...old,effectiveFrom:"2027-01-01",goals:{...old.goals,protein:170}};
 test("goals are resolved by consumption date, never retroactively",()=>{
@@ -23,4 +23,16 @@ test("balance excludes unknown or unclosed days from averages",()=>{
  assert.equal(energyBalance([{nutrition:{kcal:2180}},{}],2540,true),null);
  assert.deepEqual(rollingBalance([{date:"2026-12-24",balance:-360,provisional:false},{date:"2026-12-25",balance:-100,provisional:true}],"2026-12-25",7),{sum:-360,average:-360,coveredDays:1,window:7});
  assert.equal(validGoals({...defaultNutritionGoals,kcalMin:2500}),false);
+});
+
+test("body composition review never invents missing measurements",()=>{
+ const a=bodyTrend([{date:"2026-12-01",kg:80,fat:22},{date:"2026-12-26",kg:79,muscle:33}],"2026-12-28");
+ assert.equal(a.weight.change,-1);
+ assert.equal(a.fat.change,null);
+ assert.equal(a.muscle.change,null);
+});
+test("historical correction uses the goal version effective that day",()=>{
+ const meals=[{nutrition:{protein:155,kcal:2250,fiber:35}}];
+ assert.equal(nutritionScore(meals,goalsOn("2026-12-31",[old,next]),true).total,100);
+ assert.equal(nutritionScore(meals,goalsOn("2027-01-01",[old,next]),true).total,96);
 });

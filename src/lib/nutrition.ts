@@ -6,7 +6,7 @@ export type GoalVersion={effectiveFrom:string,goals:NutritionGoals,formulaVersio
 export type NutrientKey="protein"|"kcal"|"fat"|"saturatedFat"|"fiber"|"carbs";
 export type NutrientValues=Partial<Record<NutrientKey,number>>;
 export function validGoals(g:NutritionGoals){
- return Object.keys(defaultNutritionGoals).every(k=>Number.isFinite(g[k as keyof NutritionGoals])&&g[k as keyof NutritionGoals]>0)
+ return Object.keys(defaultNutritionGoals).every(k=>Number.isFinite(g[k as keyof NutritionGoals])&&g[k as keyof NutritionGoals]>0&&g[k as keyof NutritionGoals]<=(k.startsWith("kcal")?20000:2000))
  &&g.kcalMin<=g.kcal&&g.kcal<=g.kcalMax&&g.fat<=g.fatMax&&g.saturatedFat<=g.fatMax;
 }
 export function goalsOn(date:string,versions:GoalVersion[]):GoalVersion|undefined{
@@ -41,4 +41,18 @@ export function rollingBalance(days:{date:string,balance:number,provisional:bool
  const eligible=days.filter(d=>d.date>=from&&d.date<=end&&!d.provisional&&Number.isFinite(d.balance));
  const sum=eligible.reduce((n,d)=>n+d.balance,0);
  return {sum:eligible.length?sum:null,average:eligible.length?sum/eligible.length:null,coveredDays:eligible.length,window};
+}
+
+export function bodyTrend(days:{date:string,kg?:number,fat?:number,muscle?:number}[],end:string){
+ const cutoff=new Date(end+"T00:00:00Z");
+ const shifted=(n:number)=>{const d=new Date(cutoff);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+ const first=days.filter(d=>d.date>=shifted(-27)&&d.date<=shifted(-21));
+ const last=days.filter(d=>d.date>=shifted(-6)&&d.date<=end);
+ const result=(k:"kg"|"fat"|"muscle")=>{
+  const a=first.map(d=>d[k]).filter((v):v is number=>v!=null&&Number.isFinite(v));
+  const b=last.map(d=>d[k]).filter((v):v is number=>v!=null&&Number.isFinite(v));
+  const avg=(v:number[])=>v.reduce((n,x)=>n+x,0)/v.length;
+  return {change:a.length&&b.length?avg(b)-avg(a):null,firstCount:a.length,lastCount:b.length};
+ };
+ return {weight:result("kg"),fat:result("fat"),muscle:result("muscle")};
 }
