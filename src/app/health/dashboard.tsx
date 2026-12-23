@@ -108,6 +108,7 @@ function TrackerChart({a,labels,color,display,mean,minStep=1,steps,fromZero=fals
  const slot=300/a.length;
  const width=Math.min(26,slot*.74);
  const x=(i:number)=>slot*(i+.5);
+ const dateTicks=a.length===1?[0]:a.length>3?[0,Math.floor(a.length/2),a.length-1]:[0,a.length-1];
  const chartLabel=`Lecturas entre ${display(low)} y ${display(high)}`+(mean===undefined?"":`. Línea punteada en el promedio de ${display(mean)}`);
  return <figure className={s.plot+" "+s.trackerPlot}>
  <div className={s.trackerAxis} aria-hidden="true">{ticks.map(tick=><span key={tick} style={{top:y(tick)/1.2+"%"}}>{tickDisplay(tick)}</span>)}</div>
@@ -118,7 +119,9 @@ function TrackerChart({a,labels,color,display,mean,minStep=1,steps,fromZero=fals
  <title>{labels[i]} · {display(v)}</title></rect>)}
  {mean!==undefined&&<path d={"M0 "+y(mean)+"H300"} className={s.meanLine} vectorEffect="non-scaling-stroke"/>}
  </svg>
- <footer><span>{labels[0]}</span><span>{a.length>3&&labels[Math.floor(a.length/2)]}</span><span>{a.length>1&&labels.at(-1)}</span></footer>
+ <figcaption className={s.trackerDates} style={{gridTemplateColumns:`repeat(${a.length},minmax(0,1fr))`}}>
+ {dateTicks.map(i=><span key={i} style={{gridColumn:i+1}}>{labels[i]}</span>)}
+ </figcaption>
  </figure>;
 }
 function Home({d,save}:{d:Data}&Action){

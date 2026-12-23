@@ -117,14 +117,8 @@
 .gridLine { border-top: 1px solid var(--line); }
 .average { z-index: 1; border-top: 2px dashed var(--ink); filter: drop-shadow(0 1px 0 var(--surface)); }
 
-.bars {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 2px;
-}
+.bars, .historyDates { display: grid; gap: 2px; }
+.bars { position: absolute; inset: 0; }
 
 .panel .bars .bar {
   display: flex;
@@ -147,5 +141,5 @@
 .bar span { display: block; flex: 0 0 auto; width: min(76%, 24px); background: var(--phase); }
 .bar[aria-pressed="true"] span { width: min(88%, 28px); }
 .bar span:last-child { border-radius: 3px 3px 0 0; }
-.historyDates { display: flex; grid-column: 2; justify-content: space-between; }
+.historyDates { grid-column: 2; justify-items: center; white-space: nowrap; }
 .legend { margin-top: 10px; list-style: none; }

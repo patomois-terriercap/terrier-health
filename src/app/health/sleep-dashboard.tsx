@@ -147,6 +147,7 @@ function SleepHistory({dates,byDate,selected,select}:{
     const night=byDate.get(date);
     return {date,night,parts:night?.asleep?stack(night):[]};
   });
+  const slots={gridTemplateColumns:`repeat(${dates.length},minmax(0,1fr))`};
   const hasUnknown=columns.some(column=>column.parts.some(part=>part.phase==="unclassified"&&part.minutes>=.5));
   return <>
     <p className={s.historySummary}><span className={s.meanKey} aria-hidden="true"/>
@@ -161,7 +162,7 @@ function SleepHistory({dates,byDate,selected,select}:{
       <div className={s.chart}>
         <div className={s.compressed} style={{height:compressed+"%"}} aria-hidden="true"/>
         {ticks.map(tick=><span key={tick} className={s.gridLine} style={{top:100-height(tick)+"%"}} aria-hidden="true"/>)}
-        <div className={s.bars}>
+        <div className={s.bars} style={slots}>
           {columns.map(({date,night,parts})=>{
             let elapsed=0;
             const title=fullDate.format(dateAt(date))+" · "+(night?.asleep?duration(night.asleep)+" dormido":"Sin registro nocturno");
@@ -178,8 +179,8 @@ function SleepHistory({dates,byDate,selected,select}:{
         </div>
         <div className={s.average} style={{top:100-height(mean)+"%"}} aria-hidden="true"/>
       </div>
-      <div className={s.historyDates} aria-hidden="true">
-        {[dates[0],dates[Math.floor(dates.length/2)],dates.at(-1)!].map(date=><span key={date}>{shortDate.format(dateAt(date))}</span>)}
+      <div className={s.historyDates} style={slots} aria-hidden="true">
+        {[0,Math.floor(dates.length/2),dates.length-1].map(i=><span key={i} style={{gridColumn:i+1}}>{shortDate.format(dateAt(dates[i]))}</span>)}
       </div>
     </div>
     <ul className={s.legend} aria-label="Fases del historial">
