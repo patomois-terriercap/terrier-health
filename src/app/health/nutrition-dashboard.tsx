@@ -25,7 +25,7 @@ function Graph({days,kind}:{days:Summary[],kind:NutrientKey|"score"|"balance"}){
  const maxLine=(d:Summary)=>kind==="kcal"?d.version?.goals.kcalMax:kind==="fat"?d.version?.goals.fatMax:kind==="saturatedFat"?d.version?.goals.saturatedFat:undefined;
  const a=days.map(value),targets=days.map(goal),limits=days.map(maxLine);
  const observed=a.filter((v,i):v is number=>v!=null&&days[i].closed);
- const finite=[...observed,...targets,...limits].filter((v):v is number=>v!=null);
+ const finite=[...a,...targets,...limits].filter((v):v is number=>v!=null);
  const lo=Math.min(0,...finite),hi=Math.max(1,...finite);
  const y=(v:number)=>8+100*(hi-v)/(hi-lo),w=300/Math.max(1,days.length);
  const title=kind==="score"?"Nutrition Score":kind==="balance"?"Balance energético":names[kind];

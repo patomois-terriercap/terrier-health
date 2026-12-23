@@ -56,7 +56,7 @@ export async function POST(req:Request){
   if(bot&&!["config","brief","meal","fillNutrition","water","openWorkout","plan","status","check","closeNutrition"].includes(op))return reply({},403);
   if(op==="config"){
     const day=(await days.doc(today).get()).data() as Journal|undefined;
-    return reply({prefs:await settings(),plan:day?.plan,...(bot?{today,pendingNutrition:pendingNutrition(day)}:{})});
+    return reply({nutritionVersion:2,prefs:await settings(),plan:day?.plan,...(bot?{today,pendingNutrition:pendingNutrition(day)}:{})});
   }
   if(op==="nutritionGoals"){
     const v=await versions();return reply({today,tomorrow,versions:v,active:goalsOn(today,v),next:goalsOn(tomorrow,v)});
