@@ -258,6 +258,7 @@ export function servingEstimate(text:string):Nutrition|undefined{
  const words:Record<string,number>={un:1,una:1,uno:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6};
  const normalized=text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
    .replace(/-/g," ").replace(/\s+/g," ").trim().replace(/[.!]+$/,"");
+ const legacyNutrients=["kcal","protein","carbs","fat"] as const;
  const total={kcal:0,protein:0,carbs:0,fat:0};
  for(const item of normalized.split(/\s*(?:,|\+|\by\b|\band\b)\s*/)){
    const match=/^(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis) (.+)$/.exec(item);
@@ -266,9 +267,9 @@ export function servingEstimate(text:string):Nutrition|undefined{
    const portion=portions.find(([pattern])=>pattern.test(match[2]));
    // Never present a partial plate as a whole meal.
    if(!portion||qty<1||qty>12)return;
-   nutrients.forEach((key,i)=>{total[key]+=qty*Number(portion[i+1]);});
+   legacyNutrients.forEach((key,i)=>{total[key]+=qty*Number(portion[i+1]);});
  }
- for(const key of nutrients)total[key]=Math.round(total[key]*10)/10;
+ for(const key of legacyNutrients)total[key]=Math.round(total[key]*10)/10;
  return total;
 }
 
