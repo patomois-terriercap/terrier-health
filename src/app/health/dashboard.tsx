@@ -40,7 +40,7 @@ export default function Dashboard({children}:{children:ReactNode}){
    const sync=()=>{if(!document.hidden)refresh(v=>v+1);};
    window.addEventListener("focus",sync);
    document.addEventListener("visibilitychange",sync);
-   const pending=tab===3&&data?.day?.meals?.some(m=>m.id.startsWith("tg-")&&!macros(m.nutrition));
+   const pending=tab===3&&data?.day?.meals?.some(m=>m.estimateStatus==="pending"||(m.id.startsWith("tg-")&&!macros(m.nutrition)));
    const timer=pending||(tab===2&&!data?.plans?.some(t=>t.date===data.today))?window.setInterval(sync,30000):undefined;
    return ()=>{window.removeEventListener("focus",sync);document.removeEventListener("visibilitychange",sync);clearInterval(timer);};
  },[tab,data]);
