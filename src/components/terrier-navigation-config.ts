@@ -2,7 +2,7 @@
 export type NavArea = "portal" | "health" | "investments" | "expenses" | "todos";
 export type NavHost = "portal" | "health" | "investments";
 export type NavLink = { id: string; label: string; host: NavHost; path: string };
-export type NavItem = NavLink & { icon: string; children?: NavLink[] };
+export type NavItem = NavLink & { icon: string; children?: NavLink[]; hidden?: boolean };
 export type NavGroup = { id: string; label: string; items: NavItem[] };
 export type NavAppearance = { brand: { name: string; emphasis: string; subtitle: string }; icons: Record<string,string> };
 export type NavCatalog = { version: 1; groups: NavGroup[]; appearance?: NavAppearance };
@@ -16,9 +16,9 @@ export const HOSTS: Record<NavHost,string> = {
 };
 export const NAV_URL=HOSTS.portal+"/api/navigation";
 export const NAV_STYLE_URL=HOSTS.portal+"/navigation/v1.css";
-export const LOCAL_CATALOG: NavCatalog = {version:1,appearance:DEFAULT_APPEARANCE,groups:[
+const CATALOG: NavCatalog = {version:1,appearance:DEFAULT_APPEARANCE,groups:[
   {id:"personal",label:"GESTIÓN PERSONAL",items:[
-    {id:"health",label:"Salud",host:"health",path:"/",icon:"heart"},
+    {id:"health",label:"Salud",host:"health",path:"/",icon:"heart",hidden:true},
     {id:"cortex-health",label:"Health",host:"health",path:"/health",icon:"pulse"},
     {id:"investments",label:"Inversiones",host:"investments",path:"/home",icon:"chart",children:[
       {id:"investment-home",label:"Home",host:"investments",path:"/home"},
@@ -41,6 +41,10 @@ export const LOCAL_CATALOG: NavCatalog = {version:1,appearance:DEFAULT_APPEARANC
     {id:"todos",label:"To-Dos",host:"portal",path:"/todos",icon:"list"},
   ]},
 ]};
+export const LOCAL_CATALOG: NavCatalog = {
+  ...CATALOG,
+  groups:CATALOG.groups.map(group=>({...group,items:group.items.filter(item=>!item.hidden)})),
+};
 export function validCatalog(value:unknown):value is NavCatalog {
   if(!value || typeof value!=="object")return false;
   const c=value as NavCatalog;
