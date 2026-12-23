@@ -44,6 +44,7 @@
 .inner .trackerCaption{display:block;margin-top:3px;font-size:12px}
 .trackerPlot{font-size:11px;grid-template-columns:auto minmax(0,1fr);margin:14px 0}
 .trackerPlot svg{height:150px}
+.trackerDates{grid-column:2;display:grid;justify-items:center;white-space:nowrap}
 .trackerPlot .trackerAxis{position:relative;display:grid;grid-template-rows:1fr;text-align:right;font-variant-numeric:tabular-nums}
 .trackerAxis span{grid-area:1/1;align-self:stretch;position:relative;transform:translateY(-.6em);white-space:nowrap}
 .meanLine{stroke:var(--ink);stroke-width:2;stroke-dasharray:4 3;filter:drop-shadow(0 1px 0 var(--surface))}
