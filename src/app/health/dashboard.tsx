@@ -74,24 +74,49 @@ function Plot({a,labels,color}:{a:(number|null|undefined)[],labels:string[],colo
  {a.map((v,i)=>v!=null&&<circle key={i} cx={x(i)} cy={y(v)} r={a.length<15?3:1.4} fill={color}><title>{labels[i]} · {fmt(v)}</title></circle>)}
  </svg><footer><span>{labels[0]}</span><span>{a.length>3&&labels[Math.floor(a.length/2)]}</span><span>{a.length>1&&labels.at(-1)}</span></footer></div>;
 }
-function TrackerBars({a,labels,color,display}:{a:(number|null|undefined)[],labels:string[],color:string,display:(v:number)=>string}){
- const values=a.filter((v):v is number=>v!=null&&Number.isFinite(v));
+const isReading=(v:number|null|undefined):v is number=>v!=null&&Number.isFinite(v);
+const trackerMean=(values:number[])=>values.length?values.reduce((sum,v)=>sum+v,0)/values.length:undefined;
+const sleepTick=(minutes:number)=>minutes%60===0?fmt(minutes/60," h"):duration(minutes);
+
+function TrackerChart({a,labels,color,display,mean,minStep=1,steps,showTrend=false,tickDisplay=display}:{
+ a:(number|null|undefined)[],labels:string[],color:string,display:(v:number)=>string,
+ mean:number|undefined,minStep?:number,steps?:number[],showTrend?:boolean,tickDisplay?:(v:number)=>string
+}){
+ const values=a.filter(isReading);
  if(!values.length)return <p>Sin lecturas</p>;
- const mean=values.reduce((sum,v)=>sum+v,0)/values.length;
- const max=Math.max(1,...values)*1.08;
+ const low=Math.min(...values),high=Math.max(...values);
+ const padding=Math.max(minStep/2,(high-low)*.08);
+ const min=showTrend?Math.max(0,low-padding):0;
+ const max=high+padding;
+ const targetStep=Math.max(minStep,(max-min)/4);
+ const magnitude=10**Math.floor(Math.log10(targetStep));
+ const step=steps?.find(v=>v>=targetStep)??[1,2,2.5,5,10].map(v=>v*magnitude).find(v=>v>=targetStep)??10*magnitude;
+ const firstTick=Math.floor(min/step),lastTick=Math.ceil(max/step);
+ const ticks=Array.from({length:lastTick-firstTick+1},(_,i)=>(lastTick-i)*step);
+ const y=(v:number)=>112-104*(v-firstTick*step)/((lastTick-firstTick)*step);
  const slot=300/a.length;
  const width=Math.min(26,slot*.74);
- const y=(v:number)=>77-70*v/max;
- const meanLabel="Media · "+display(mean);
- return <figure className={s.plot}>
- <div aria-hidden="true"><span>{display(max)}</span><span>0</span></div>
- <svg viewBox="0 0 300 84" preserveAspectRatio="none" role="img" aria-label={meanLabel}>
- {[7,42,77].map(v=><path key={v} d={"M0 "+v+"H300"} stroke="currentColor" opacity=".13" strokeDasharray="3 3"/>)}
- {a.map((v,i)=>v!=null&&Number.isFinite(v)&&<rect key={i} x={slot*(i+.5)-width/2} y={y(v)} width={width} height={Math.max(0,77-y(v))} rx={Math.min(2,width/2)} fill={color}><title>{labels[i]} · {display(v)}</title></rect>)}
- <path d={"M0 "+y(mean)+"H300"} className={s.meanLine} vectorEffect="non-scaling-stroke"/>
+ const x=(i:number)=>slot*(i+.5);
+ const meanLabel=mean===undefined?undefined:"Promedio · "+display(mean);
+ const meanLine=mean===undefined?null:<path d={"M0 "+y(mean)+"H300"} className={s.meanLine} vectorEffect="non-scaling-stroke"/>;
+ return <figure className={s.plot+" "+s.trackerPlot}>
+ <div className={s.trackerAxis} aria-hidden="true">{ticks.map(tick=><span key={tick} style={{top:y(tick)/1.2+"%"}}>{tickDisplay(tick)}</span>)}</div>
+ <svg viewBox="0 0 300 120" preserveAspectRatio="none" role="img" aria-label={meanLabel??"Lecturas del período"}>
+ {ticks.map(tick=><path key={tick} d={"M0 "+y(tick)+"H300"} stroke="currentColor" opacity=".25"/>)}
+ {showTrend&&meanLine}
+ {showTrend&&<path d={a.map((v,i)=>isReading(v)?(isReading(a[i-1])?"L":"M")+x(i)+" "+y(v):"").join(" ")}
+ fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>}
+ {a.map((v,i)=>{
+   if(!isReading(v))return null;
+   const caption=<title>{labels[i]} · {display(v)}</title>;
+   return showTrend
+    ?<path key={i} d={`M${x(i)} ${y(v)}h.01`} stroke={color} strokeWidth={a.length>60?3:5} strokeLinecap="round" vectorEffect="non-scaling-stroke">{caption}</path>
+    :<rect key={i} x={x(i)-width/2} y={y(v)} width={width} height={Math.max(0,112-y(v))} rx={Math.min(2,width/2)} fill={color}>{caption}</rect>;
+ })}
+ {!showTrend&&meanLine}
  </svg>
  <footer><span>{labels[0]}</span><span>{a.length>3&&labels[Math.floor(a.length/2)]}</span><span>{a.length>1&&labels.at(-1)}</span></footer>
- <figcaption className={s.meanLegend}>{meanLabel}</figcaption>
+ {meanLabel&&<figcaption className={s.meanLegend}>{meanLabel}</figcaption>}
  </figure>;
 }
 function Home({d,save}:{d:Data}&Action){
@@ -171,17 +196,24 @@ function Tracker({d,n,range,save}:{d:Data,n:number,range:(n:number)=>void}&Actio
  const nights=days.filter(t=>t.sleepDetail).reverse(),rest=nights.find(t=>t.date===night)??nights[0];
  return <><div className={s.row}>{[1,7,30,60,90,180].map(v=><button key={v} aria-pressed={n===v} onClick={()=>range(v)}>{v===1?"Hoy":v+"d"}</button>)}</div>
  <div className={s.grid}>{(["steps","sleep","pulse","hrv","kcal"] as const).map((k,i)=>{
- const a=days.map(t=>t[k]),values=a.filter((v):v is number=>v!=null);
- const avg=values.length?values.reduce((x,y)=>x+y)/values.length:undefined;
- const display=(v?:number)=>k==="sleep"&&v!=null?duration(Math.round(v)):fmt(v,["",""," lpm"," ms"," kcal"][i]);
- return <section key={k}><h3>{["Pasos","Sueño","Pulso en reposo","Variabilidad cardíaca","Gasto calórico"][i]}</h3><h2>{display(avg)}</h2><small>{n===1?"Hoy":"Promedio diario"} · {values.length}/{n}</small>
- <TrackerBars a={a} labels={days.map(t=>stamp(t.date))} color={colors[i]} display={display}/>
+ const a=days.map(t=>t[k]),values=a.filter(isReading);
+ const avg=trackerMean(values);
+ const unit=["",""," lpm"," ms"," kcal"][i];
+ const display=(v?:number)=>k==="sleep"&&v!=null?duration(Math.round(v)):fmt(v,unit);
+ const caption=n===1?(values.length?"Lectura de hoy":"Sin lectura hoy"):
+   values.length===n?`Promedio de ${n} días`:values.length?`Promedio · ${values.length} de ${n} días con datos`:`Sin lecturas en ${n} días`;
+ return <section key={k}><h3>{["Pasos","Sueño","Pulso en reposo","Variabilidad cardíaca","Gasto calórico"][i]}</h3><h2>{display(avg)}</h2><small>{caption}</small>
+ <TrackerChart a={a} labels={days.map(t=>stamp(t.date))} color={colors[i]} display={display} mean={n===1?undefined:avg}
+ showTrend={k==="pulse"} minStep={k==="pulse"?2:1} steps={k==="sleep"?[15,30,60,90,120,180,240,360,480]:undefined}
+ tickDisplay={k==="sleep"?sleepTick:v=>fmt(v,unit)}/>
  <details><summary>Lecturas</summary>{days.slice().reverse().map(t=><header key={t.date}>{stamp(t.date)}<b>{display(t[k])}</b></header>)}</details></section>;})}
- <section><h3>Composición corporal</h3><small>Últimas 4 lecturas o período completo si hay más</small>
+ <section><h3>Composición corporal</h3><small>Lecturas del período o las últimas 4 si hay menos</small>
  {(["kg","fat","muscle"] as const).map((k,i)=>{
- const a=d.days.filter(t=>t[k]!=null).slice(-Math.max(4,days.filter(t=>t[k]!=null).length));
- return <div key={k}><header>{["Peso","Grasa","Músculo"][i]}<b>{fmt(a.at(-1)?.[k],i===1?" %":" kg")}</b></header>
- {a.length>0&&<TrackerBars a={a.map(t=>t[k])} labels={a.map(t=>stamp(t.date))} color={colors[i]} display={v=>fmt(v,i===1?" %":" kg")}/>}</div>;})}
+ const a=d.days.filter(t=>isReading(t[k])).slice(-Math.max(4,days.filter(t=>isReading(t[k])).length));
+ const unit=i===1?" %":" kg";
+ return <div key={k}><header>{["Peso","Grasa","Músculo"][i]}<b>{fmt(a.at(-1)?.[k],unit)}</b></header>
+ {a.length>0&&<TrackerChart a={a.map(t=>t[k])} labels={a.map(t=>stamp(t.date))} color={colors[i]} display={v=>fmt(v,unit)}
+ mean={a.length>1?trackerMean(a.map(t=>t[k]).filter(isReading)):undefined} showTrend minStep={.5}/>}</div>;})}
  <details><summary>Registrar hoy</summary><form onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;const b=Object.fromEntries([...new FormData(f)].filter(x=>x[1]).map(([k,v])=>[k,+v]));if(await save({op:"body",...b}))f.reset();}}>
  {["kg","fat","muscle"].map((k,i)=><input key={k} type="number" min=".1" step=".1" name={k} placeholder={["Peso kg","Grasa %","Músculo kg"][i]}/>)}<button>Guardar</button></form></details></section></div>
  <header><h2>Actividad física</h2><select aria-label="Actividad" value={kind} onChange={e=>filter(e.target.value)}><option value="">Todas</option>{Array.from(new Set(d.sessions.map(t=>t.name))).map(v=><option key={v}>{v}</option>)}</select></header>
