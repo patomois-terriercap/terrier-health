@@ -5,7 +5,7 @@ import {getPortalSession} from "@/lib/portal-session";
 import {getDatabase} from "@/lib/firestore";
 import {authorized} from "@/lib/chazz-health";
 import {addDays} from "@/lib/dates";
-import {withoutWorkout,pendingNutrition,fillNutrition,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs,type Day} from "@/lib/coach";
+import {withoutWorkout,pendingNutrition,fillNutrition,mergeMissingNutrition,type Meal,plank,trainedToday,openWorkout,nutrients,mealSummary,upsertMeal,type Nutrition,validRun,preferences,score,slots,workout,bodyweight,setCount,expandPlan,removeExercise,type Journal,type Plan,type Prefs,type Day} from "@/lib/coach";
 import {gymSessions,tracker,todayCL,pulseSeries,sessionZoneThresholds} from "@/lib/tracker";
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 class Invalid extends Error {}
@@ -38,7 +38,7 @@ export async function POST(req:Request){
     const version=goalsOn(day.date,v),closed=!!day.nutritionClosed;
     return {date:day.date,version:version??null,closed,...summarizeNutrition(day.meals??[]),score:nutritionScore(day.meals??[],version,closed),balance:energyBalance(day.meals??[],day.kcal,closed&&day.date<today)};
   };
-  const exams=db.collection("wellness_exams");
+  const exams=db.collection("wellness_exams"),jobs=db.collection("wellness_nutrition_jobs");
   if(!bot&&req.headers.get("content-type")==="application/pdf"){
     check(Number(req.headers.get("content-length"))<=3800000);
     const bytes=Buffer.from(await req.arrayBuffer());
@@ -53,10 +53,51 @@ export async function POST(req:Request){
   check(req.headers.get("content-type")==="application/json");
   const raw=await req.text();check(raw.length<8000);
   const b=JSON.parse(raw),op=b.op;
-  if(bot&&!["config","brief","meal","fillNutrition","water","openWorkout","plan","status","check","closeNutrition"].includes(op))return reply({},403);
+  if(bot&&!["config","brief","meal","fillNutrition","water","openWorkout","plan","status","check","closeNutrition","claimNutritionJob","finishNutritionJob"].includes(op))return reply({},403);
   if(op==="config"){
     const day=(await days.doc(today).get()).data() as Journal|undefined;
-    return reply({nutritionVersion:2,prefs:await settings(),plan:day?.plan,...(bot?{today,pendingNutrition:pendingNutrition(day)}:{})});
+    return reply({nutritionVersion:2,nutritionQueueVersion:1,prefs:await settings(),plan:day?.plan,...(bot?{today,pendingNutrition:pendingNutrition(day)}:{})});
+  }
+  // A single local Cortex worker claims jobs. Expired leases allow one recovery attempt.
+  if(op==="claimNutritionJob"){
+    check(bot);
+    const now=Date.now(),token=randomUUID();
+    const job=await db.runTransaction(async tx=>{
+      const found=await tx.get(jobs.where("availableAt","<=",now).orderBy("availableAt").limit(1));
+      const entry=found.docs[0];if(!entry)return null;
+      const j=entry.data();
+      const dayRef=days.doc(j.date),day=(await tx.get(dayRef)).data() as Journal|undefined;
+      const meal=day?.meals?.find(m=>m.id===j.mealId&&m.estimateRevision===j.revision&&m.estimateStatus==="pending");
+      if(!meal){tx.delete(entry.ref);return null;}
+      if(j.attempts>=2){
+        tx.update(dayRef,{meals:day!.meals!.map(m=>m.id===meal.id?{...m,estimateStatus:"failed"}:m)});
+        tx.delete(entry.ref);return null;
+      }
+      tx.update(entry.ref,{availableAt:now+180000,attempts:j.attempts+1,token});
+      return {jobId:entry.id,token,text:meal.text,nutrition:meal.nutrition??{}};
+    });
+    return reply({job});
+  }
+  if(op==="finishNutritionJob"){
+    check(bot&&typeof b.jobId==="string"&&/^\d{4}-\d{2}-\d{2}_(?:tg-\d+|[0-9a-f-]{36})$/.test(b.jobId)&&typeof b.token==="string"&&uuid.test(b.token)&&typeof b.failed==="boolean");
+    const result=await db.runTransaction(async tx=>{
+      const jobRef=jobs.doc(b.jobId),job=(await tx.get(jobRef)).data();
+      if(!job||job.token!==b.token)return {updated:false};
+      const dayRef=days.doc(job.date),day=(await tx.get(dayRef)).data() as Journal|undefined;
+      const meal=day?.meals?.find(m=>m.id===job.mealId&&m.estimateRevision===job.revision&&m.estimateStatus==="pending");
+      if(!meal){tx.delete(jobRef);return {updated:false};}
+      const values:Nutrition={};
+      for(const k of nutrients){const v=b.nutrition?.[k];if(valid(v,0,k==="kcal"?20000:2000))values[k]=v;}
+      const nutrition=b.failed?(meal.nutrition??{}):mergeMissingNutrition(meal.nutrition??{},values);
+      const added=nutrients.some(k=>meal.nutrition?.[k]==null&&nutrition[k]!=null);
+      const confidence=["high","medium","low"].includes(b.confidence)?b.confidence as Meal["confidence"]:undefined;
+      const question=typeof b.question==="string"?b.question.trim().slice(0,160):"";
+      const assumption=typeof b.assumption==="string"?b.assumption.trim().slice(0,200):"";
+      const updated:Meal={...meal,nutrition,estimated:meal.estimated||added,estimateStatus:b.failed?"failed":nutrients.every(k=>nutrition[k]!=null)&&!question?"done":"partial",...(confidence&&!b.failed?{confidence}:{}),...(question?{estimateQuestion:question}:{}),...(assumption&&!b.failed?{assumption}:{})};
+      tx.update(dayRef,{meals:day!.meals!.map(m=>m.id===meal.id?updated:m)});
+      tx.delete(jobRef);return {updated:true};
+    });
+    return reply(result);
   }
   if(op==="nutritionGoals"){
     const v=await versions();return reply({today,tomorrow,versions:v,active:goalsOn(today,v),next:goalsOn(tomorrow,v)});
@@ -196,8 +237,16 @@ export async function POST(req:Request){
       check(confidence===undefined||["high","medium","low"].includes(confidence));
       check(["photo","voice","text","manual"].includes(source));
       check(assumption===undefined||(typeof assumption==="string"&&assumption.length<=200));
-      changes.meals=upsertMeal({...d,date:key},{id:old?.id??(telegram?b.id:randomUUID()),slot:b.slot,
-        text:b.text.trim(),estimated:b.estimated===true,nutrition,source,...(confidence?{confidence}:{}),...(assumption?{assumption}:{})});
+      const mealId=old?.id??(telegram?b.id:randomUUID());
+      // Only explicit website saves enqueue new work; historical records are never scanned or backfilled.
+      const needsEstimate=!bot&&b.autoEstimate!==false&&nutrients.some(k=>nutrition[k]==null);
+      const unchanged=old?.estimateStatus==="pending"&&old.text===b.text.trim()&&isDeepStrictEqual(old.nutrition??{},nutrition);
+      const revision=needsEstimate?(unchanged&&old?.estimateRevision?old.estimateRevision:randomUUID()):undefined;
+      const meal:Meal={id:mealId,slot:b.slot,text:b.text.trim(),estimated:b.estimated===true,nutrition,source,...(confidence?{confidence}:{}),...(assumption?{assumption}:{}),...(revision?{estimateRevision:revision,estimateStatus:"pending"}:{})};
+      changes.meals=upsertMeal({...d,date:key},meal);
+      const jobRef=jobs.doc(key+"_"+mealId);
+      if(revision&&!unchanged)tx.set(jobRef,{date:key,mealId,revision,availableAt:Date.now(),attempts:0});
+      else if(!revision&&old?.estimateRevision)tx.delete(jobRef);
       changes.nutritionClosed=old?!!d?.nutritionClosed:false;
       check(changes.meals.length<=40);
       if(goals){
@@ -205,7 +254,7 @@ export async function POST(req:Request){
         return {...mealSummary(changes.meals,d?.plan),kcalGoal:goals.kcal,proteinGoal:goals.protein,fatGoal:goals.fat,saturatedFatGoal:goals.saturatedFat,fiberGoal:goals.fiber,carbsGoal:goals.carbs,
           estimated:changes.meals.some(m=>m.estimated),date:key};
       }
-    }else if(op==="deleteMeal"){changes.meals=(d?.meals??[]).filter(m=>m.id!==b.id);changes.nutritionClosed=false;}
+    }else if(op==="deleteMeal"){const old=d?.meals?.find(m=>m.id===b.id);if(old?.estimateRevision)tx.delete(jobs.doc(key+"_"+old.id));changes.meals=(d?.meals??[]).filter(m=>m.id!==b.id);changes.nutritionClosed=false;}
     else if(op==="closeNutrition"){check(d?.meals?.length&&typeof b.closed==="boolean");changes.nutritionClosed=b.closed;}
     else if(op==="water"){check(valid(b.ml,-1000,2000));changes.water=Math.max(0,(d?.water??0)+b.ml);}
     else if(op==="rating"){check(["mood","food"].includes(b.key)&&Number.isInteger(b.value)&&valid(b.value,1,5));Object.assign(changes,{[b.key]:b.value});}

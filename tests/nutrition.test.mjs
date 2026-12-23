@@ -36,3 +36,9 @@ test("historical correction uses the goal version effective that day",()=>{
  assert.equal(nutritionScore(meals,goalsOn("2026-12-31",[old,next]),true).total,100);
  assert.equal(nutritionScore(meals,goalsOn("2027-01-01",[old,next]),true).total,96);
 });
+
+import {mergeMissingNutrition} from "../src/lib/coach.ts";
+test("manual estimates fill only missing values, preserving zero and known amounts",()=>{
+ assert.deepEqual(mergeMissingNutrition({protein:50,fat:10,fiber:0},{protein:30,kcal:550,fat:20,saturatedFat:15,fiber:6,carbs:60}),{protein:50,kcal:550,fat:10,fiber:0,carbs:60});
+ assert.deepEqual(mergeMissingNutrition({saturatedFat:12},{fat:8,kcal:400}),{saturatedFat:12,kcal:400});
+});

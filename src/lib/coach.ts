@@ -7,7 +7,17 @@ export type Prefs=typeof preferences;
 export const slots=["Desayuno","Almuerzo","Cena","Colación","Postentrenamiento"];
 export const nutrients=["kcal","protein","carbs","fat","saturatedFat","fiber"] as const;
 export type Nutrition=Partial<Record<typeof nutrients[number],number>>;
-export type Meal={id:string,slot:string,text:string,estimated:boolean,nutrition?:Nutrition,workoutDate?:string,confidence?:"high"|"medium"|"low",source?:"photo"|"voice"|"text"|"manual",assumption?:string};
+export type Meal={id:string,slot:string,text:string,estimated:boolean,nutrition?:Nutrition,workoutDate?:string,confidence?:"high"|"medium"|"low",source?:"photo"|"voice"|"text"|"manual",assumption?:string,estimateRevision?:string,estimateStatus?:"pending"|"done"|"partial"|"failed",estimateQuestion?:string};
+// A model response may fill missing values, never replace manually supplied ones.
+export function mergeMissingNutrition(current:Nutrition,estimated:Nutrition):Nutrition{
+ const result={...current};
+ for(const k of nutrients){const v=estimated[k];if(result[k]==null&&v!=null&&Number.isFinite(v)&&v>=0&&v<=(k==="kcal"?20000:2000))result[k]=v;}
+ if(result.saturatedFat!=null&&result.fat!=null&&result.saturatedFat>result.fat){
+  if(current.saturatedFat==null)delete result.saturatedFat;
+  else if(current.fat==null)delete result.fat;
+ }
+ return result;
+}
 export function mealSummary(meals:Meal[],plan?:Plan){
  const totals:Nutrition={},counts:Nutrition={};
  for(const meal of meals)for(const key of nutrients){
