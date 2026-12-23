@@ -39,6 +39,10 @@
 .plot div,.plot footer{display:flex;justify-content:space-between}
 .plot div{flex-direction:column}.plot footer{grid-column:2}
 .plot svg{width:100%;height:85px;min-width:0}
+.trackerPlot{font-size:12px;grid-template-columns:auto minmax(0,1fr)}
+.trackerPlot svg{height:120px}
+.trackerPlot .trackerAxis{position:relative;display:grid;grid-template-rows:1fr;text-align:right;font-variant-numeric:tabular-nums}
+.trackerAxis span{grid-area:1/1;align-self:stretch;position:relative;transform:translateY(-.6em);white-space:nowrap}
 .meanLine{stroke:var(--ink);stroke-width:2;stroke-dasharray:4 3;filter:drop-shadow(0 1px 0 var(--surface))}
 .meanLegend{grid-column:2}
 .meanLegend::before{content:"";display:inline-block;width:16px;margin-right:5px;vertical-align:middle;border-top:2px dashed currentColor}
