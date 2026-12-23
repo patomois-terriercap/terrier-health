@@ -37,7 +37,10 @@ export function validRun(run:Run){
 }
 export type Journal={runs?:Run[],date:string, meals?:Meal[],water?:number,mood?:number,food?:number,kg?:number,fat?:number,muscle?:number,plan?:Plan};
 export type Day=Journal & {steps?:number,sleep?:number,sleepDetail?:string,hrv?:number,pulse?:number,kcal?:number,oxygen?:number,resp?:number,temp?:number,km?:number};
-export type Session={date:string,name:string,start:string,end:string,seconds?:number,elapsedOnly?:boolean,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number};
+export const heartZones=["light","moderate","vigorous","peak"] as const;
+export type ZoneTimes=Partial<Record<(typeof heartZones)[number],number>>;
+export type ZoneThresholds=[number,number,number];
+export type Session={date:string,name:string,start:string,end:string,seconds?:number,elapsedOnly?:boolean,mins?:number,km?:number,kcal?:number,pulse?:number,steps?:number,zone?:number,zoneTimes?:ZoneTimes};
 export const shoulderSwirl="Shoulder Swirl";
 export const plank="Plancha en antebrazos";
 export const coreExercises=["Toques de talón alternados","Dead Bug",plank,"Flexiones de brazos"];
