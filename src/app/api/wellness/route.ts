@@ -27,7 +27,12 @@ export async function POST(req:Request){
   }
   const db=getDatabase(),today=todayCL(),tomorrow=addDays(today,1);
   const days=db.collection("wellness_days"),prefs=db.doc("wellness_config/alerts");
-  const settings=async():Promise<Prefs>=>({...preferences,...(await prefs.get()).data()});
+  const settings=async():Promise<Prefs>=>{
+    const {steps,stepsGoalVersion,...saved}=(await prefs.get()).data()??{};
+    // Older saves also stored the default goal along with unrelated settings.
+    const stepsGoal=steps===8000&&!stepsGoalVersion?preferences.steps:steps??preferences.steps;
+    return {...preferences,...saved,steps:stepsGoal};
+  };
   const goalDoc=db.doc("wellness_config/nutrition");
   const versions=async():Promise<GoalVersion[]>=>db.runTransaction(async tx=>{
     const snapshot=await tx.get(goalDoc);
@@ -129,7 +134,7 @@ export async function POST(req:Request){
     const p={kcalGoal:0,proteinGoal:0,...b.p};
     for(const k of Object.keys(preferences) as (keyof Prefs)[])check(typeof p[k]===typeof preferences[k]);
     check(Object.keys(p).length===Object.keys(preferences).length&&clock.test(p.breakfast)&&clock.test(p.lunch)&&[15,30,45,60].includes(p.lead)&&valid(p.kcalGoal,0,20000)&&valid(p.proteinGoal,0,2000)&&valid(p.water,250,6000)&&valid(p.sleep,240,720)&&valid(p.steps,500,50000));
-    await prefs.set(p);return reply({ok:true});
+    await prefs.set({...p,stepsGoalVersion:1});return reply({ok:true});
   }
   if(op==="exams")return reply({files:(await exams.orderBy("date","desc").get()).docs.map(d=>({id:d.id,...d.data()}))});
   if(op==="download"||op==="remove"){
@@ -154,11 +159,14 @@ export async function POST(req:Request){
   }
   if(op==="brief"||op==="home"){
     const [data,p,next,v]=await Promise.all([tracker(db,29,today,true),settings(),days.doc(tomorrow).get(),versions()]);
-    const report=score(data.days,p,v,today),day=data.days.at(-1)!;
+    const runs=data.days.flatMap(day=>(day.runs??[]).map(run=>({...run,date:day.date})));
+    const activity=motionSummary(gymDays([],runs,data.sessions,today));
+    const workoutSeconds=new Map(activity.map(({date,seconds})=>[date,seconds]));
+    const report=score(data.days,p,v,today,workoutSeconds.get(today)),day=data.days.at(-1)!;
     const last=[...data.days].reverse().find(d=>d.kg)?.date;
     const result={today,day,report,prefs:p,last,next:next.data()?.plan,trained:trainedToday(day,data.sessions.some(s=>s.date===today))};
     if(bot)return reply({...result,nutrition:nutritionDay(day,v),nutritionYesterday:nutritionDay(data.days.find(d=>d.date===addDays(today,-1))??{date:addDays(today,-1)},v),nutritionWeek:data.days.filter(d=>d.date>=addDays(today,-7)&&d.date<today).map(d=>nutritionDay(d,v)),day:{steps:day?.steps,sleep:day?.sleep,water:day?.water,slots:day?.meals?.map(m=>m.slot),status:day?.plan?.status}});
-    return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p,v,today).total}))});
+    return reply({...result,trend:data.days.slice(-7).map(d=>({date:d.date,value:score(data.days.filter(a=>a.date<=d.date),p,v,today,workoutSeconds.get(d.date)).total}))});
   }
   if(op==="gymSessions")return reply({sessions:await gymSessions(db,addDays(today,-89),today)});
   if(op==="saveMotionGoal"){
