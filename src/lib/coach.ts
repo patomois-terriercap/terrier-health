@@ -1,7 +1,7 @@
 import {goalsOn,nutritionScore,type GoalVersion} from "./nutrition.ts";
 export const preferences = {
   morning:true, evening:true, gym:true, weighing:true, meals:true, humor:true,
-  breakfast:"10:30", lunch:"15:00", lead:30, steps:8000, sleep:450, water:2000,kcalGoal:0,proteinGoal:0
+  breakfast:"10:30", lunch:"15:00", lead:30, steps:6000, sleep:450, water:2000,kcalGoal:0,proteinGoal:0
 };
 export type Prefs=typeof preferences;
 export const slots=["Desayuno","Almuerzo","Cena","Colación","Postentrenamiento"];
@@ -173,16 +173,21 @@ function relative(n:number|undefined,baseline:(number|undefined)[],sign:number){
   const median=a[Math.floor(a.length/2)];
   return cap(85+sign*100*(n/median-1));
 }
-export function score(history:Day[],p:Prefs,versions:GoalVersion[]=[],today?:string){
+export function score(history:Day[],p:Prefs,versions:GoalVersion[]=[],today?:string,workoutSeconds=0){
   const day=history.at(-1)!,prior=history.slice(-29,-1);
   const recovery=[relative(day.hrv,prior.map(d=>d.hrv),1),relative(day.pulse,prior.map(d=>d.pulse),-1)].filter((v):v is number=>v!==undefined);
   const ratio=(n:number|undefined,target:number)=>n===undefined?undefined:cap(n/target*100);
   const version=goalsOn(day.date,versions);
   const foodValue=version?(day.nutritionClosed||day.date===today?nutritionScore(day.meals??[],version,!!day.nutritionClosed)?.total:undefined):ratio(day.food,5);
-  const values=[ratio(day.sleep,p.sleep),recovery.length?cap(recovery.reduce((a,b)=>a+b)/recovery.length):undefined,ratio(day.steps,p.steps),foodValue,ratio(day.mood,5)];
+  const workoutHours=workoutSeconds/3600;
+  const workoutPoints=workoutHours<=1?80*workoutHours:Math.min(100,80+20*(workoutHours-1));
+  const stepProgress=Math.max(0,Math.min(1,(day.steps??0)/p.steps));
+  const activityValue=day.steps===undefined&&workoutSeconds===0?undefined:
+    cap(workoutPoints+(100-workoutPoints)*stepProgress);
+  const values=[ratio(day.sleep,p.sleep),recovery.length?cap(recovery.reduce((a,b)=>a+b)/recovery.length):undefined,activityValue,foodValue,ratio(day.mood,5)];
   const parts=["Sueño","Recuperación","Actividad","Alimentación","Bienestar"].map((label,i)=>({label,weight:[25,20,20,25,10][i],value:values[i]}));
   const coverage=parts.reduce((s,x)=>s+(x.value===undefined?0:x.weight),0);
-  return {parts,coverage,total:coverage?cap(parts.reduce((s,x)=>s+x.weight*(x.value??0),0)/coverage):null};
+  return {parts,coverage,workoutSeconds,total:coverage?cap(parts.reduce((s,x)=>s+x.weight*(x.value??0),0)/coverage):null};
 }
 
 export function trainedToday(day:Journal|undefined,synced:boolean){
