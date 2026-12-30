@@ -1,5 +1,5 @@
 "use client";
-import {useState,useEffect,useId,type ReactNode} from "react";
+import {useState,useEffect,useId,type CSSProperties,type ReactNode} from "react";
 import {Pulse,ChartLine,Barbell,ForkKnife,FileText,Bell,Gear,Moon,Sun} from "@phosphor-icons/react";
 import {addDays} from "@/lib/dates";
 import {gymDays,exerciseGroups,shoulderSwirl,coreExercises,plank,savedSeries,abductor,ezCurl,goblet,inclinePress,nutrients,type Nutrition,heartZones,type ZoneTimes,type ZoneThresholds,averageSpeed,validRun,type Run,ropePushdown,legPress,exerciseLabel,bodyweight,priorSet,setCount,type SetLog,movements,type Prefs,type Day,type Plan,type Session,type score} from "@/lib/coach";
@@ -141,7 +141,7 @@ function Home({d,save}:{d:Data}&Action){
  <p>{r.coverage<100?"Provisional":"Hoy"} · {r.coverage}% de cobertura</p></div>
  <div>{r.parts.map((v,i)=><a key={v.label} href={["#tracker","#tracker","#tracker","#food","#checkin"][i]} onClick={e=>{if(i===4){e.preventDefault();document.getElementById("checkin")?.scrollIntoView();}}}>
  <header><b>{v.label} <small>· {v.weight}%</small></b><b>{v.value??"—"}</b></header>
- <progress value={v.value??0} max={100} style={{accentColor:colors[i]}}/><span>{details[i]}</span></a>)}</div>
+ <progress aria-label={v.label} value={v.value??0} max={100} style={{"--part-color":colors[i]} as CSSProperties}/><span>{details[i]}</span></a>)}</div>
  </div>
  <div className={s.grid}>
  <section><h3>Últimos 7 días</h3><Plot a={d.trend.map(t=>t.value)} labels={d.trend.map(t=>stamp(t.date))} color="#21b58c"/><p>Los días con distinta cobertura pueden variar.</p></section>
