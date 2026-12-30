@@ -126,7 +126,11 @@ function TrackerChart({a,labels,color,display,mean,minStep=1,steps,fromZero=fals
 }
 function Home({d,save}:{d:Data}&Action){
  const {day,report:r,prefs:p}=d;
- const details=[duration(day.sleep),fmt(day.hrv," ms")+" · "+fmt(day.pulse," lpm"),fmt(day.steps)+" / "+fmt(p.steps),fmt(r.parts[3].value," / 100"),fmt(day.mood," / 5")];
+ const activityDetails=[
+   r.workoutSeconds>0?motionTime(r.workoutSeconds)+" de entrenamiento":undefined,
+   day.steps!=null?fmt(day.steps)+" / "+fmt(p.steps)+" pasos":undefined,
+ ].filter(Boolean).join(" · ")||"—";
+ const details=[duration(day.sleep),fmt(day.hrv," ms")+" · "+fmt(day.pulse," lpm"),activityDetails,fmt(r.parts[3].value," / 100"),fmt(day.mood," / 5")];
  return <><div className={s.hero}>
  <div><small>HOY　 /　 {stamp(d.today)}　 ·　 SANTIAGO</small><h2>Cortex Wellbeing Score</h2>
  <div className={s.ring}><svg viewBox="0 0 240 240">
